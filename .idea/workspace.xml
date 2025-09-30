@@ -10,84 +10,6 @@
   <component name="ChangeListManager">
     <list default="true" id="c6dd1b00-27ef-41d2-b7c8-5f11ac2fafe7" name="Changes" comment="修改 docker-compose.yml 文件">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/local/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/local/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/tester/goremote/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/tester/goremote/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/tester/vless/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/tester/vless/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/tester/vless2/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/tester/vless2/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/cmd/tester/worker/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/tester/worker/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/go.mod" beforeDir="false" afterPath="$PROJECT_DIR$/go.mod" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/app/appserver.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/app/appserver.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher_test.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher_test.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/dispatcher/sticky_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/dispatcher/sticky_manager.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/gateway/gateway.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/gateway.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/gateway/socks5.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/socks5.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/gateway/socks_client.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/socks_client.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/gateway/virtual_strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/virtual_strategy.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/core/health/checker.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/health/checker.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/service/web/handler.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/handler.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/service/web/server.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/server.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/shared/config/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/config/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/shared/logger/logger.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/logger/logger.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/shared/protocol/secure_io.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/protocol/secure_io.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/factory.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/factory.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/agent.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/agent.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/dialer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/session.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/session.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/strategy.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/udp_session.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/udp_session.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/vless/handler.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler_grpc.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/vless/handler_grpc.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler_ws.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/vless/handler_ws.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/vless/strategy.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/worker/agent.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/worker/agent.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/worker/dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/worker/dialer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/tunnel/worker/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/worker/strategy.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/buffer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/buf/buffer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/io.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/buf/io.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/multi_buffer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/buf/multi_buffer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/reader.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/buf/reader.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_reader.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_reader.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/errors/errors.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/errors/errors.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/address.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/net/address.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/cnc/connection.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/net/cnc/connection.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/port.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/net/port.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/session/session.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/common/session/session.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.p.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.p.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/dialer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/dial.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/dial.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/hunkconn.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/hunkconn.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/multiconn.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/multiconn.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/reality.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/reality.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_linux.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_linux.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_windows.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_windows.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/system_dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/system_dialer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tcp_hub.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/tcp_hub.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config_other.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config_other.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/tls.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/tls.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/connection.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/connection.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/dialer.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/mobile/api.go" beforeDir="false" afterPath="$PROJECT_DIR$/mobile/api.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/cmd/remote/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/cmd/remote/main.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/go.mod" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/go.mod" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/config/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/config/config.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/protocol/protocol.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/protocol/protocol.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/protocol/secure_io.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/protocol/secure_io.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/server/remote_server.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/server/remote_server.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/server/server.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/server/server.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/agent.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/agent.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/dns_resolver.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/dns_resolver.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/remote_tunnel.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/remote_tunnel.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/session.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/session.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/session_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/session_manager.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/udp_relay.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/tunnel/udp_relay.go" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/../liuproxy_remote/internal/types/types.go" beforeDir="false" afterPath="$PROJECT_DIR$/../liuproxy_remote/internal/types/types.go" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -189,7 +111,7 @@
     "git-widget-placeholder": "main",
     "go.import.settings.migrated": "true",
     "go.sdk.automatically.set": "true",
-    "last_opened_file_path": "D:/code/github/liuproxy/liuproxy_gateway",
+    "last_opened_file_path": "D:/code/github/liuproxy/liuproxy_go",
     "node.js.detected.package.eslint": "true",
     "node.js.selected.package.eslint": "(autodetect)",
     "nodejs_package_manager_path": "npm",
