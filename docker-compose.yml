@@ -1,0 +1,19 @@
+version: '3.9'
+
+services:
+  local:
+    image: lekliu/liuproxy-gateway:v1.0
+    container_name: liuproxy_gateway_service
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      # 将本地的configs目录完整挂载到容器中
+      # 这样可以同时管理 local.ini 和未来的 servers.json
+      - ./configs:/app/configs
+    ports:
+      # Web UI端口
+      - "127.0.0.1:8081:8081"
+      # SOCKS5/HTTP 统一代理端口
+      - "127.0.0.1:9088:9088"
+    restart: unless-stopped
