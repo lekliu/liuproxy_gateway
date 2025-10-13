@@ -1,5 +1,5 @@
-//go:build !windows && !wasm && !illumos
-// +build !windows,!wasm,!illumos
+//go:build !windows && !illumos
+// +build !windows,!illumos
 
 package buf
 

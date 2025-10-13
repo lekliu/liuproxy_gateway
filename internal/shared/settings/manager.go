@@ -26,6 +26,12 @@ func NewSettingsManager(filePath string) (*SettingsManager, error) {
 		subscribers: make(map[string][]ConfigurableModule),
 	}
 
+	if filePath == "" {
+		sm.settings.Store(createDefaultSettings())
+		//log.Info().Msg("SettingsManager initialized in-memory with default values (no-file mode).")
+		return sm, nil
+	}
+
 	if err := sm.load(); err != nil {
 		return nil, fmt.Errorf("failed to load initial settings: %w", err)
 	}
@@ -94,14 +100,16 @@ func (sm *SettingsManager) Update(moduleKey string, newSettingsData json.RawMess
 		return fmt.Errorf("failed to parse JSON for module %s: %w", moduleKey, err)
 	}
 
-	// 3. 持久化到文件
-	if err := sm.persist(newSettings); err != nil {
-		return fmt.Errorf("failed to save updated settings to disk: %w", err)
+	// 3. 持久化到文件 (仅在 PC 模式下)
+	if sm.filePath != "" {
+		if err := sm.persist(newSettings); err != nil {
+			return fmt.Errorf("failed to save updated settings to disk: %w", err)
+		}
 	}
 
 	// 4. 原子地替换内存中的配置指针
 	sm.settings.Store(newSettings)
-	log.Info().Str("module", moduleKey).Msg("Runtime settings updated and persisted.")
+	//log.Info().Str("module", moduleKey).Msg("Runtime settings updated and persisted.")
 
 	// 5. 异步通知订阅者
 	go sm.notify(moduleKey, targetModule)
@@ -154,6 +162,8 @@ func getModuleByKey(s *RuntimeSettings, key string) interface{} {
 		return s.Routing
 	case "logging":
 		return s.Logging
+	case "firewall":
+		return s.Firewall
 	default:
 		return nil
 	}

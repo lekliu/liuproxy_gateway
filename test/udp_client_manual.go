@@ -14,7 +14,7 @@ import (
 
 func main() {
 	// ----------------- 配置区 -----------------
-	proxyAddr := "127.0.0.1:9088"  // 你的 local_server SOCKS5 端口
+	proxyAddr := "127.0.0.1:28456" // 你的 local_server SOCKS5 端口
 	targetAddr := "127.0.0.1:4000" // 你的 UDP Echo Server (ncat) 的地址
 	// ------------------------------------------
 

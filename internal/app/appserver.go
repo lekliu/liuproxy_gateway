@@ -6,14 +6,15 @@ import (
 	"liuproxy_gateway/internal/core/dispatcher"
 	"liuproxy_gateway/internal/core/gateway"
 	"liuproxy_gateway/internal/core/health"
+	"liuproxy_gateway/internal/firewall"
 	"liuproxy_gateway/internal/service/web"
 	"liuproxy_gateway/internal/shared/config"
 	"liuproxy_gateway/internal/shared/logger"
 	"liuproxy_gateway/internal/shared/settings"
 	"liuproxy_gateway/internal/tunnel"
+	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"sync"
 	"time"
 
@@ -46,20 +47,32 @@ type AppServer struct {
 	// workState is the "B Zone", for live traffic dispatching
 	workState *AppState
 
-	failureMutex    sync.Mutex
-	failureCounters map[string]int
+	hub *web.Hub //  Hub 实例
 
-	dispatcher        types.Dispatcher
-	gateway           *gateway.Gateway
-	healthChecker     *health.Checker
-	healthCheckTicker *time.Ticker // NEW
+	dispatcher         types.Dispatcher
+	gateway            *gateway.Gateway
+	transparentGateway *gateway.TransparentGateway // <-- 新增
+	firewall           firewall.Firewall           // <-- 新增
+	healthChecker      *health.Checker
+	healthCheckTicker  *time.Ticker
+
+	isMobileMode bool // 标记是否为移动模式
 
 	waitGroup sync.WaitGroup
 	stopOnce  sync.Once
 }
 
-// New creates a new AppServer instance
-func New(cfg *types.Config, iniPath, serversPath string, _ []*types.ServerProfile) *AppServer {
+// AppServer must implement StateManager 接口
+var _ types.StateManager = (*AppServer)(nil)
+var _ UDPListenerProvider = (*AppServer)(nil)
+
+// UDPListenerProvider 是一个内部接口，用于解耦
+type UDPListenerProvider interface {
+	GetUDPListener() net.PacketConn
+}
+
+// NewForPC creates a new AppServer instance for PC/file-based mode.
+func NewForPC(cfg *types.Config, iniPath, serversPath string) *AppServer {
 	configDir := filepath.Dir(iniPath)
 	settingsPath := filepath.Join(configDir, "settings.json")
 
@@ -69,13 +82,16 @@ func New(cfg *types.Config, iniPath, serversPath string, _ []*types.ServerProfil
 		os.Exit(1)
 	}
 
+	hub := web.NewHub() // 创建 Hub
+
 	s := &AppServer{
 		cfg:             cfg,
 		iniPath:         iniPath,
 		serversPath:     serversPath,
 		settingsManager: sm,
-		healthChecker:   health.New(),
-		failureCounters: make(map[string]int),
+		healthChecker:   health.New(false),
+		hub:             hub, // 注入 Hub
+		isMobileMode:    false,
 		// 初始化 A 区和 B 区，防止空指针
 		configState: &AppState{Servers: make(map[string]*types.ServerState)},
 		workState:   &AppState{Servers: make(map[string]*types.ServerState)},
@@ -83,21 +99,116 @@ func New(cfg *types.Config, iniPath, serversPath string, _ []*types.ServerProfil
 		healthCheckTicker: time.NewTicker(30 * time.Second),
 	}
 
-	// 创建 Dispatcher，并注入初始配置
+	// 创建 Dispatcher 和 Firewall，并注入初始配置
 	initialSettings := sm.Get()
-	disp := dispatcher.New(initialSettings.Gateway, s, s) // Pass AppServer as both StateProvider and FailureReporter
+	fw := firewall.NewEngine()
+	s.firewall = fw
+
+	// New Dispatcher 不再需要传递 s 作为 FailureReporter
+	disp := dispatcher.New(initialSettings.Gateway, s)
 
 	// 将 Dispatcher 注册为相关模块的订阅者
 	sm.Register("gateway", disp)
 	sm.Register("routing", disp)
+	sm.Register("firewall", fw)
+
+	// 初始化s.firewall
+	if err := s.firewall.OnSettingsUpdate("firewall", initialSettings.Firewall); err != nil {
+		fmt.Fprintf(os.Stderr, "FATAL: Failed to initialize firewall with initial settings: %v\n", err)
+		os.Exit(1)
+	}
 
 	s.dispatcher = disp
-	s.gateway = gateway.New(cfg.LocalConf.UnifiedPort, disp, s)
-
-	// 注意：完整的启动逻辑（加载配置、管理实例、首次重载）将在后续步骤中添加到此处
-	// 按照V9方案，此处暂时不执行 s.ReloadStrategy()
+	s.gateway = gateway.New(cfg.LocalConf.UnifiedPort, disp, s.hub)
+	s.transparentGateway = gateway.NewTransparent(cfg.LocalConf.TProxyPort, fw, disp, s.hub) // <-- 新增: 创建透明网关实例
 
 	return s
+}
+
+// NewForMobile creates a new AppServer instance for mobile/in-memory mode.
+func NewForMobile(cfg *types.Config) *AppServer {
+	// For mobile, settings manager runs in-memory without a file path.
+	sm, err := settings.NewSettingsManager("")
+	if err != nil {
+		// This should theoretically not fail in memory mode, but we handle it.
+		fmt.Fprintf(os.Stderr, "FATAL: Failed to initialize in-memory settings manager: %v\n", err)
+		os.Exit(1) // A failure here is unrecoverable.
+	}
+
+	hub := web.NewHub()
+
+	s := &AppServer{
+		cfg:               cfg,
+		iniPath:           "", // No file paths in mobile mode
+		serversPath:       "",
+		settingsManager:   sm,
+		healthChecker:     health.New(true),
+		hub:               hub,
+		isMobileMode:      true,
+		configState:       &AppState{Servers: make(map[string]*types.ServerState)},
+		workState:         &AppState{Servers: make(map[string]*types.ServerState)},
+		healthCheckTicker: time.NewTicker(30 * time.Second),
+	}
+
+	// In mobile mode, firewall is not used, so we create a dummy one.
+	// Dispatcher is still needed for routing logic.
+	initialSettings := sm.Get()
+	fw := firewall.NewEngine() // Dummy engine, will be disabled by default settings
+	s.firewall = fw
+
+	disp := dispatcher.New(initialSettings.Gateway, s)
+	s.dispatcher = disp
+	s.gateway = gateway.New(cfg.LocalConf.UnifiedPort, disp, s.hub)
+	// Transparent gateway is not used in mobile mode.
+	s.transparentGateway = nil
+
+	return s
+}
+
+// StartMobile is the server's entry point for mobile platforms.
+// It initializes and runs the core services without the web UI or transparent gateway,
+// using in-memory configurations provided as arguments.
+// It returns the dynamically allocated port number for the unified gateway.
+func (s *AppServer) StartMobile(profiles []*types.ServerProfile, routingRulesJson string) (int, error) {
+	logger.Info().Msg("Starting server in 'mobile' mode...")
+
+	if err := s.bootstrapFromMemory(profiles, routingRulesJson); err != nil {
+		logger.Error().Err(err).Msg("Server bootstrap from memory failed (mobile mode)")
+		return 0, err
+	}
+
+	s.dispatcher.(*dispatcher.Dispatcher).Start()
+
+	s.waitGroup.Add(1)
+	go s.statsLoop()
+
+	s.waitGroup.Add(1)
+	go s.healthCheckLoop()
+
+	var unifiedPort int
+	if s.cfg.LocalConf.UnifiedPort >= 0 { // Allow port 0 for dynamic allocation
+		port, err := s.gateway.InitializeListener()
+		if err != nil {
+			logger.Error().Err(err).Msg("Gateway failed to initialize listener (mobile mode)")
+			return 0, err
+		}
+		unifiedPort = port // Store the dynamically allocated port
+
+		s.waitGroup.Add(1)
+		go func() {
+			defer s.waitGroup.Done()
+			s.gateway.Serve()
+		}()
+	} else {
+		logger.Warn().Msg("Gateway is disabled in mobile mode.")
+		return 0, fmt.Errorf("unified_port is disabled")
+	}
+
+	// Do NOT start transparent gateway or web UI in mobile mode
+
+	go s.hub.Run() // Hub is still needed for stats and logging, if ever needed
+
+	return unifiedPort, nil
 }
 
 // Run is the server's entry point.
@@ -111,27 +222,47 @@ func (s *AppServer) Run() {
 	s.dispatcher.(*dispatcher.Dispatcher).Start()
 
 	s.waitGroup.Add(1)
+	go s.statsLoop()
+
+	s.waitGroup.Add(1)
 	go s.healthCheckLoop()
 
 	if s.cfg.LocalConf.UnifiedPort > 0 {
 		s.waitGroup.Add(1)
 		go func() {
 			defer s.waitGroup.Done()
-			if err := s.gateway.Start(); err != nil {
-				logger.Fatal().Err(err).Msg("Gateway failed to start")
+			// 使用新的启动流程
+			if _, err := s.gateway.InitializeListener(); err != nil {
+				logger.Fatal().Err(err).Msg("Gateway failed to initialize listener")
 			}
+			s.gateway.Serve()
 		}()
 	} else {
 		logger.Warn().Msg("Gateway is disabled.")
 	}
-	web.StartServer(&s.waitGroup, s.cfg, s.serversPath, s.settingsManager, s)
+
+	if s.cfg.LocalConf.TProxyPort > 0 { //  启动透明网关
+		s.waitGroup.Add(1)
+		go func() {
+			defer s.waitGroup.Done()
+			if err := s.transparentGateway.Start(); err != nil {
+				// 使用 Fatal 级别，因为这是一个关键服务的失败
+				logger.Fatal().Err(err).Msg("Transparent Gateway failed to start")
+			}
+		}()
+	} else {
+		logger.Warn().Msg("Transparent Gateway is disabled.")
+	}
+
+	go s.hub.Run() // 启动 Hub
+	web.StartServer(&s.waitGroup, s.cfg, s.serversPath, s.settingsManager, s, s.hub)
 	s.Wait()
 }
 
 // Stop gracefully shuts down the server.
 func (s *AppServer) Stop() {
 	s.stopOnce.Do(func() {
-		logger.Info().Msg("Stopping server...")
+		//logger.Info().Msg("Stopping server...")
 		if s.healthCheckTicker != nil {
 			s.healthCheckTicker.Stop()
 		}
@@ -151,117 +282,133 @@ func (s *AppServer) Stop() {
 		if s.gateway != nil {
 			s.gateway.Close()
 		}
-		logger.Info().Msg("All strategies stopped.")
+		if s.transparentGateway != nil {
+			s.transparentGateway.Close()
+		}
+		//logger.Info().Msg("All strategies stopped.")
 	})
 }
 
-// manageInstances is the core instance lifecycle manager.
+// GetUDPListener 实现了 UDPListenerProvider 接口
+// 它允许策略（如goremote）获取对主UDP监听器的引用，以便将返回的UDP包写回给正确的客户端
+func (s *AppServer) GetUDPListener() net.PacketConn {
+	if s.transparentGateway != nil {
+		return s.transparentGateway.GetListener()
+	}
+	return nil
+}
+
+//	is the core instance lifecycle manager.
+//
 // It creates, starts, stops, and cleans up strategy instances based on the desired state in configState.
-// IMPORTANT: This function must be called under the protection of s.configLock (write lock).
 func (s *AppServer) manageInstances() {
-	logger.Debug().Msg("[LockTrace] manageInstances: Entered")
 	logger.Debug().Msg("[AppServer] Managing instances in A-Zone...")
+
+	// 准备一个列表，存放需要被异步关闭的实例
+	instancesToClose := make([]types.TunnelStrategy, 0)
 
 	// Stop instances that are removed or deactivated
 	for _, state := range s.configState.Servers {
 		if !state.Profile.Active && state.Instance != nil {
-			logger.Info().Str("remarks", state.Profile.Remarks).Msg("Deactivating and closing instance.")
-			state.Instance.CloseTunnel()
+			//logger.Info().Str("remarks", state.Profile.Remarks).Msg("Deactivating and closing instance.")
+			instancesToClose = append(instancesToClose, state.Instance)
 			state.Instance = nil
 		}
 	}
 
+	// 异步、无锁地关闭实例
+	go func(instances []types.TunnelStrategy) {
+		for _, inst := range instances {
+			logger.Debug().Str("type", inst.GetType()).Msg("Closing instance asynchronously.")
+			inst.CloseTunnel()
+		}
+	}(instancesToClose)
+
 	// Start instances that are new or activated
 	for _, state := range s.configState.Servers {
 		if state.Profile.Active && state.Instance == nil {
-			logger.Info().Str("remarks", state.Profile.Remarks).Msg("Activating and creating new strategy instance.")
-			newInstance, err := tunnel.NewStrategy(s.cfg, []*types.ServerProfile{state.Profile})
+			//logger.Info().Str("remarks", state.Profile.Remarks).Msg("Activating and creating new strategy instance.")
+			newInstance, err := tunnel.NewStrategy(s.cfg, []*types.ServerProfile{state.Profile}, s)
 			if err != nil {
 				logger.Error().Err(err).Str("remarks", state.Profile.Remarks).Msg("Failed to create strategy")
 				state.Profile.Active = false // Mark as inactive on creation failure
+				state.Health = types.StatusDown
 				continue
 			}
 			state.Instance = newInstance
 
-			if err := state.Instance.Initialize(); err != nil {
-				logger.Error().Err(err).Str("remarks", state.Profile.Remarks).Msg("Failed to initialize strategy")
+			if err := state.Instance.InitializeForGateway(); err != nil {
+				logger.Error().Err(err).Str("remarks", state.Profile.Remarks).Msg("Failed to initialize strategy for Gateway mode")
 				state.Instance.CloseTunnel()
 				state.Instance = nil
 				state.Profile.Active = false // Mark as inactive on init failure
+				state.Health = types.StatusDown
 				continue
 			}
+			// 初始化成功，直接设置为 Up
 			state.Health = types.StatusUp
-			logger.Info().Str("remarks", state.Profile.Remarks).Str("listen_addr", state.Instance.GetListenerInfo().Address).Int("port", state.Instance.GetListenerInfo().Port).Msg("Instance initialized successfully.")
+			//logger.Info().Str("remarks", state.Profile.Remarks).Msg("Instance initialized for Gateway mode successfully.")
 		}
 	}
 	logger.Debug().Msg("[AppServer] Instance management complete.")
-	logger.Debug().Msg("[LockTrace] manageInstances: Exiting")
 }
 
-// deepCopyAppState performs a deep copy of the AppState, suitable for creating a read-only snapshot.
-// Pointers to Profile and Instance are copied by value, which is intentional to avoid re-creating them.
-func deepCopyAppState(original *AppState) *AppState {
-	if original == nil {
-		return nil
-	}
+// bootstrapFromMemory orchestrates the startup sequence using in-memory profiles.
+func (s *AppServer) bootstrapFromMemory(profiles []*types.ServerProfile, routingRulesJson string) error {
+	//logger.Info().Msg("[AppServer] Starting memory bootstrap sequence...")
 
-	newState := &AppState{
-		Servers: make(map[string]*types.ServerState, len(original.Servers)),
-	}
-
-	for id, serverState := range original.Servers {
-		// Create a copy of the ServerState struct.
-		stateCopy := *serverState
-		// The Profile and Instance pointers are copied by value, which is what we want.
-		// Metrics, however, should be a deep copy to prevent race conditions on metric updates.
-		if serverState.Metrics != nil {
-			metricsCopy := *serverState.Metrics
-			stateCopy.Metrics = &metricsCopy
+	if routingRulesJson != "" {
+		// 直接将原始 JSON 数据传递给 Update 方法，由它负责解析、更新和通知
+		if err := s.settingsManager.Update("routing", []byte(routingRulesJson)); err != nil {
+			// 如果规则解析失败，这是一个致命错误，应阻止启动
+			return fmt.Errorf("failed to apply routing rules from mobile client: %w", err)
 		}
-		stateCopy.Health = serverState.Health
-		newState.Servers[id] = &stateCopy
+		//logger.Info().Msg("Routing rules from mobile client have been applied and dispatcher notified.")
 	}
 
-	return newState
+	s.configLock.Lock()
+	if err := s.loadConfigFromMemory(profiles); err != nil {
+		s.configLock.Unlock()
+		return err
+	}
+	// manageInstances is safe, it doesn't do blocking file I/O
+	s.manageInstances()
+	s.configLock.Unlock()
+
+	//logger.Info().Msg("[Bootstrap] Performing initial state publication...")
+	if err := s.ReloadStrategy(); err != nil {
+		return fmt.Errorf("initial state publication failed: %w", err)
+	}
+
+	//logger.Info().Msg("[AppServer] Memory bootstrap sequence completed.")
+	return nil
 }
 
-// ReloadStrategy is the lightweight "publisher" that copies the state from A-Zone (configState) to B-Zone (workState).
-// This operation is fast and read-locks A-Zone, then write-locks B-Zone for an atomic swap.
-func (s *AppServer) ReloadStrategy() error {
-	logger.Debug().Msg("[AppServer] Publishing A-Zone state to B-Zone...")
+// loadConfigFromMemory populates the configState (A-Zone) from a slice of profiles.
+// This must be called under a write lock on configLock.
+// It does NOT perform any file I/O.
+func (s *AppServer) loadConfigFromMemory(profiles []*types.ServerProfile) error {
+	//logger.Info().Msg("[AppServer] Loading server profiles from memory...")
 
-	s.configLock.RLock()
-	newState := deepCopyAppState(s.configState)
-	s.configLock.RUnlock()
+	// Reset the current server map in configState
+	s.configState.Servers = make(map[string]*types.ServerState)
 
-	s.workLock.Lock()
-	s.workState = newState
-	s.workLock.Unlock()
-
-	// Log the final state that was just published to the workState for dispatcher use.
-	finalWorkStateForLog := make(map[string]map[string]interface{})
-	for _, state := range newState.Servers {
-		finalWorkStateForLog[state.Profile.Remarks] = map[string]interface{}{
-			"Health":   int(state.Health),
-			"Instance": state.Instance != nil,
+	for _, profile := range profiles {
+		// Profiles from mobile may not have an ID. Assign one if empty.
+		// This ID is only for this runtime session.
+		if profile.ID == "" {
+			logger.Error().Str("remarks", profile.Remarks).Msg("Profile received from mobile is missing an ID. Skipping this profile.")
+			continue // Skip this invalid profile
 		}
+		serverState := &types.ServerState{
+			Profile: profile,
+			Health:  types.StatusUnknown,
+			Metrics: &types.Metrics{ActiveConnections: -1, Latency: -1},
+		}
+		s.configState.Servers[profile.ID] = serverState
 	}
-	logger.Debug().
-		Interface("published_workState_summary", finalWorkStateForLog).
-		Msg("[AppServer] ReloadStrategy finished and updated workState.")
 
-	// After publishing, notify the dispatcher that the routing table might need an update
-	// because backend health/availability could have changed.
-	go func() {
-		currentRoutingSettings := s.settingsManager.Get().Routing
-		if disp, ok := s.dispatcher.(settings.ConfigurableModule); ok {
-			if err := disp.OnSettingsUpdate("routing", currentRoutingSettings); err != nil {
-				logger.Error().Err(err).Msg("Error notifying dispatcher of routing update after reload")
-			}
-		}
-	}()
-
-	logger.Info().Int("count", len(newState.Servers)).Msg(">>> State published to dispatcher successfully.")
+	logger.Info().Int("count", len(s.configState.Servers)).Msg("Server profiles loaded into A-Zone from memory.")
 	return nil
 }
 
@@ -275,28 +422,28 @@ func (s *AppServer) loadConfigAndBootstrap() error {
 		s.configLock.Unlock()
 		return err
 	}
+	// manageInstances 包含阻塞IO，但这是在启动时，可以接受
 	s.manageInstances()
-	s.configLock.Unlock() // Release lock before (potentially slow) health checks
+	s.configLock.Unlock()
 
-	// 2. Run initial health checks which will update A-Zone internally
-	logger.Info().Msg("[Bootstrap] Running initial health checks...")
-	s.runHealthChecks()
+	// --- 在首次发布前，执行一次即时健康检查 ---
+	//logger.Info().Msg("[Bootstrap] Performing initial health check...")
+	s.runHealthChecks() // 这会更新 A-Zone (configState) 中的健康状态
 
-	// 3. Perform the first publication to B-Zone. runHealthChecks might have already done this
-	// if a state change was detected, but this call ensures B-Zone is populated regardless.
-	logger.Info().Msg("[Bootstrap] Performing initial state publication...")
+	// 2. Perform the first publication to B-Zone.
+	//logger.Info().Msg("[Bootstrap] Performing initial state publication...")
 	if err := s.ReloadStrategy(); err != nil {
 		return fmt.Errorf("initial state publication failed: %w", err)
 	}
 
-	logger.Info().Msg("[AppServer] Bootstrap sequence completed.")
+	//logger.Info().Msg("[AppServer] Bootstrap sequence completed.")
 	return nil
 }
 
 // loadConfigFromFile reads servers.json and populates the initial configState (A-Zone).
 // This must be called under a write lock on configLock.
 func (s *AppServer) loadConfigFromFile() error {
-	logger.Info().Msg("[AppServer] Loading server profiles from file...")
+	//logger.Info().Msg("[AppServer] Loading server profiles from file...")
 	profiles, err := config.LoadServers(s.serversPath)
 	if err != nil {
 		return fmt.Errorf("failed to load server profiles from %s: %w", s.serversPath, err)
@@ -325,238 +472,8 @@ func (s *AppServer) loadConfigFromFile() error {
 		logger.Error().Err(err).Msg("Failed to save profiles after assigning new IDs")
 	}
 
-	logger.Info().Int("count", len(s.configState.Servers)).Msg("Server profiles loaded into A-Zone.")
+	//logger.Info().Int("count", len(s.configState.Servers)).Msg("Server profiles loaded into A-Zone.")
 	return nil
-}
-
-// UpdateServerActiveState is called by the web handler to change a server's active status.
-// It modifies the configState (A-Zone) and triggers instance management.
-func (s *AppServer) UpdateServerActiveState(id string, active bool) error {
-	s.configLock.RLock()
-	state, ok := s.configState.Servers[id]
-	if !ok {
-		s.configLock.RUnlock()
-		return fmt.Errorf("server with id %s not found in config state", id)
-	}
-	s.configLock.RUnlock()
-	s.configLock.Lock()
-	if state.Profile.Active == active {
-		logger.Error().Bool("active", active).Msg("修改前后值是相同的")
-		s.configLock.Unlock()
-		return nil // No change needed
-	}
-	//无论运行时，是什么状态，都要更新json文件中的状态！
-	state.Profile.Active = active
-
-	logger.Info().Str("server", state.Profile.Remarks).Bool("active", active).Msg("Updating server active state in A-Zone.")
-
-	// Apply the change immediately by managing instances
-	s.manageInstances()
-	s.configLock.Unlock()
-
-	s.ReloadStrategy()
-	go func() {
-		s.SaveConfigToFile()
-	}()
-
-	return nil
-}
-
-// AddServerProfile adds a new server to the configState (A-Zone).
-func (s *AppServer) AddServerProfile(profile *types.ServerProfile) error {
-	s.configLock.Lock()
-	defer s.configLock.Unlock()
-
-	if profile.ID == "" {
-		return fmt.Errorf("profile must have an ID")
-	}
-
-	if _, exists := s.configState.Servers[profile.ID]; exists {
-		return fmt.Errorf("server with id %s already exists", profile.ID)
-	}
-
-	serverState := &types.ServerState{
-		Profile: profile,
-		Health:  types.StatusUnknown,
-		Metrics: &types.Metrics{ActiveConnections: -1, Latency: -1},
-	}
-	s.configState.Servers[profile.ID] = serverState
-	go func() {
-		s.ReloadStrategy()
-		s.SaveConfigToFile()
-	}()
-	return nil
-}
-
-// UpdateServerProfile updates an existing server in the configState (A-Zone).
-func (s *AppServer) UpdateServerProfile(id string, updatedProfile *types.ServerProfile) error {
-	s.configLock.Lock()
-	defer s.configLock.Unlock()
-
-	state, ok := s.configState.Servers[id]
-	if !ok {
-		return fmt.Errorf("server with id %s not found", id)
-	}
-
-	// Preserve runtime state
-	updatedProfile.Active = state.Profile.Active // Active status is managed separately
-	state.Profile = updatedProfile
-
-	// If the instance is active, it needs to be updated or restarted.
-	// The simplest robust way is to shut down the old one. manageInstances will recreate it.
-	if state.Profile.Active && state.Instance != nil {
-		logger.Info().Str("id", id).Msg("Closing active instance for profile update.")
-		state.Instance.CloseTunnel()
-		state.Instance = nil
-		s.manageInstances() // Re-create with new profile data
-	}
-
-	go func() {
-		s.ReloadStrategy()
-		s.SaveConfigToFile()
-	}()
-
-	return nil
-}
-
-// DeleteServerProfile removes a server from the configState (A-Zone).
-func (s *AppServer) DeleteServerProfile(id string) error {
-	s.configLock.Lock()
-	defer s.configLock.Unlock()
-
-	state, ok := s.configState.Servers[id]
-	if !ok {
-		return fmt.Errorf("server with id %s not found", id)
-	}
-
-	// Ensure the instance is stopped before deleting
-	if state.Instance != nil {
-		logger.Info().Str("id", id).Msg("Closing instance before deleting profile.")
-		state.Instance.CloseTunnel()
-		state.Instance = nil
-	}
-
-	delete(s.configState.Servers, id)
-
-	go func() {
-		s.ReloadStrategy()
-		s.SaveConfigToFile()
-	}()
-
-	return nil
-}
-
-// GetAllServerProfilesSorted returns a sorted slice of all server profiles from the configState.
-func (s *AppServer) GetAllServerProfilesSorted() []*types.ServerProfile {
-	s.configLock.RLock()
-	defer s.configLock.RUnlock()
-
-	profiles := make([]*types.ServerProfile, 0, len(s.configState.Servers))
-	for _, state := range s.configState.Servers {
-		profiles = append(profiles, state.Profile)
-	}
-
-	// Sort by remarks to ensure stable order for the UI
-	sort.Slice(profiles, func(i, j int) bool {
-		return profiles[i].Remarks < profiles[j].Remarks
-	})
-
-	return profiles
-}
-
-// SaveConfigToFile persists the current configuration from A-Zone to servers.json.
-func (s *AppServer) SaveConfigToFile() error {
-	s.serversFileLock.Lock()
-	defer s.serversFileLock.Unlock()
-
-	s.configLock.RLock()
-	profiles := make([]*types.ServerProfile, 0, len(s.configState.Servers))
-	for _, state := range s.configState.Servers {
-		profiles = append(profiles, state.Profile)
-	}
-	s.configLock.RUnlock()
-
-	logger.Debug().Msg("Persisting configuration to servers.json directly from memory...")
-	return config.SaveServers(s.serversPath, profiles)
-}
-
-// ReportSuccess implements the FailureReporter interface.
-func (s *AppServer) ReportSuccess(serverID string) {
-	s.failureMutex.Lock()
-	defer s.failureMutex.Unlock()
-	if _, ok := s.failureCounters[serverID]; ok {
-		s.failureCounters[serverID] = 0
-	}
-}
-
-// ReportFailure implements the FailureReporter interface.
-func (s *AppServer) ReportFailure(serverID string) {
-	s.failureMutex.Lock()
-	defer s.failureMutex.Unlock()
-
-	s.failureCounters[serverID]++
-	count := s.failureCounters[serverID]
-
-	logger.Warn().Str("server_id", serverID).Int("count", count).Msg("Failure reported for instance.")
-
-	if count >= 5 {
-		logger.Warn().Str("server_id", serverID).Msg("Failure threshold reached. Triggering health check.")
-		s.failureCounters[serverID] = 0 // Reset counter
-		go s.triggerSingleHealthCheck(serverID)
-	}
-}
-
-// 对单个实例执行健康检查，并在失败时触发全局状态更新。
-func (s *AppServer) triggerSingleHealthCheck(serverID string) {
-	// 1. 从配置区安全地获取实例引用。配置区拥有所有实例的权威列表。
-	s.configLock.Lock() // Use write lock as we might modify health status
-	state, ok := s.configState.Servers[serverID]
-	if !ok || state.Instance == nil {
-		s.configLock.Unlock()
-		logger.Warn().Str("server_id", serverID).Msg("Instance not found for single health check.")
-		return
-	}
-
-	oldHealth := state.Health
-	err := state.Instance.CheckHealth()
-	newHealth := types.StatusUp
-	if err != nil {
-		newHealth = types.StatusDown
-	}
-
-	state.Health = newHealth
-	s.configLock.Unlock()
-
-	// If health status has changed, trigger a reload to publish the change.
-	if newHealth != oldHealth {
-		logger.Info().
-			Str("server_id", serverID).
-			Interface("old_health", oldHealth).
-			Interface("new_health", newHealth).
-			Msg("Health status changed after single check, triggering state reload.")
-		// We call the reload function which will handle publishing the new state
-		if err := s.ReloadStrategy(); err != nil {
-			logger.Error().Err(err).Msg("Failed to reload state after single health check")
-		}
-	} else {
-		logger.Debug().Str("server_id", serverID).Msg("Single health check passed, status unchanged.")
-	}
-}
-
-// GetServerStates implements the StateProvider interface.
-func (s *AppServer) GetServerStates() map[string]*types.ServerState {
-	s.workLock.RLock()
-	newState := deepCopyAppState(s.workState)
-	s.workLock.RUnlock()
-	return newState.Servers
-}
-
-// GetRecentClientIPs implements the ServerController interface.
-func (s *AppServer) GetRecentClientIPs() []string {
-	if d, ok := s.dispatcher.(*dispatcher.Dispatcher); ok {
-		return d.GetRecentClientIPs()
-	}
-	return []string{}
 }
 
 func (s *AppServer) Wait() {
@@ -565,14 +482,17 @@ func (s *AppServer) Wait() {
 
 func (s *AppServer) healthCheckLoop() {
 	defer s.waitGroup.Done()
+	//logger.Info().Msg("[HealthChecker] Loop goroutine started. Waiting for initial tick...")
 
 	// The initial check is now handled by loadConfigAndBootstrap.
 	// The loop starts ticking immediately after its interval.
 	for {
 		select {
 		case <-s.healthCheckTicker.C:
+			//logger.Info().Msg("[HealthChecker] Tick received. Starting a health check cycle.")
 			s.runHealthChecks()
 		case <-s.done(): // Use a proper stop channel pattern
+			//logger.Info().Msg("[HealthChecker] Loop goroutine received stop signal. Exiting.")
 			return
 		}
 	}
@@ -606,20 +526,34 @@ func (s *AppServer) runHealthChecks() {
 	}
 
 	// 2. Perform the actual checks (this can be slow)
-	healthStatusMap, metricsCacheMap := s.healthChecker.Check(instancesToCheck)
+	healthStatusMap, metricsCacheMap, exitIPsMap := s.healthChecker.Check(instancesToCheck)
 
 	// 3. Lock A-Zone for writing and update the state
 	s.configLock.Lock()
 	var stateChanged bool
 	for id, newHealth := range healthStatusMap {
 		if state, ok := s.configState.Servers[id]; ok {
+			oldLatency := state.Metrics.Latency
+			newMetrics := metricsCacheMap[id]
+			newExitIP := exitIPsMap[id]
+
+			// A change is detected if health, latency, or exit IP changes.
+			if state.Health != newHealth || (newMetrics != nil && oldLatency != newMetrics.Latency) || state.ExitIP != newExitIP {
+				stateChanged = true
+			}
+
+			// Safely update the content of the existing Metrics struct, do NOT replace the pointer.
+			if newMetrics != nil {
+				state.Metrics.Latency = newMetrics.Latency
+			}
+
+			// Update Exit IP
+			state.ExitIP = newExitIP
+
 			if state.Health != newHealth {
 				state.Health = newHealth
-				stateChanged = true
-				logger.Info().Str("server", state.Profile.Remarks).Interface("new_status", newHealth).Msg("Health status changed.")
+				//logger.Info().Str("server", state.Profile.Remarks).Interface("new_status", newHealth).Msg("Health status changed.")
 			}
-			// Always update metrics
-			state.Metrics = metricsCacheMap[id]
 		}
 	}
 	s.configLock.Unlock()
@@ -631,9 +565,84 @@ func (s *AppServer) runHealthChecks() {
 		Msg("[HealthChecker] Cycle complete.")
 
 	if stateChanged {
-		logger.Info().Msg("[HealthChecker] Change detected, publishing updated state...")
+		//logger.Info().Msg("[HealthChecker] Change detected, publishing updated state...")
 		if err := s.ReloadStrategy(); err != nil {
 			logger.Error().Err(err).Msg("Failed to reload state after health check cycle")
 		}
 	}
+}
+
+// statsLoop 定期聚合所有活动策略的统计数据并广播
+func (s *AppServer) statsLoop() {
+	defer s.waitGroup.Done()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+
+	var lastUplink, lastDownlink uint64
+	var lastTimestamp time.Time
+
+	for {
+		select {
+		case <-ticker.C:
+			s.workLock.RLock()
+			// 如果 workState 未初始化，则跳过
+			if s.workState == nil || s.workState.Servers == nil {
+				s.workLock.RUnlock()
+				continue
+			}
+
+			var totalConnections int64
+			var currentUplink, currentDownlink uint64
+
+			// 遍历 B 区（workState）中的所有服务器
+			for _, state := range s.workState.Servers {
+				if state.Profile.Active && state.Instance != nil {
+					// 累加活动连接数
+					metrics := state.Instance.GetMetrics()
+					if metrics != nil && metrics.ActiveConnections >= 0 {
+						totalConnections += metrics.ActiveConnections
+					}
+					// 累加总流量
+					traffic := state.Instance.GetTrafficStats()
+					currentUplink += traffic.Uplink
+					currentDownlink += traffic.Downlink
+				}
+			}
+			s.workLock.RUnlock()
+
+			now := time.Now()
+			var upRate, downRate uint64
+
+			// 计算速率（如果不是第一次）
+			if !lastTimestamp.IsZero() {
+				elapsed := now.Sub(lastTimestamp).Seconds()
+				if elapsed > 0 {
+					upRate = uint64(float64(currentUplink-lastUplink) / elapsed)
+					downRate = uint64(float64(currentDownlink-lastDownlink) / elapsed)
+				}
+			}
+
+			// 更新上一次的数据
+			lastUplink = currentUplink
+			lastDownlink = currentDownlink
+			lastTimestamp = now
+
+			// 准备并广播数据
+			stats := &web.DashboardStats{
+				Timestamp:         now,
+				ActiveConnections: totalConnections,
+				UplinkRate:        upRate,
+				DownlinkRate:      downRate,
+			}
+			s.hub.BroadcastDashboardUpdate(stats)
+
+		case <-s.done():
+			return
+		}
+	}
+}
+
+// GetIniPath returns the path to the ini config file.
+func (s *AppServer) GetIniPath() string {
+	return s.iniPath
 }

@@ -1,24 +1,35 @@
-# LiuProxy v2.0 - 部署与使用指南
+// FILE: DEPLOYMENT.md
+# LiuProxy Gateway - 部署与使用指南
 
-本文档提供了将 `LiuProxy v2.0` 部署为独立服务的详细步骤。系统支持两种主要的部署方式：
+本文档提供了将 `LiuProxy Gateway` 部署为独立服务的详细步骤。系统支持两种主要的部署方式：
 
-1.  **Docker 部署 (推荐)**: 最简单、最可靠的方式，将整个应用打包在一个隔离的环境中运行。
-2.  **二进制部署**: 适用于不希望使用 Docker 的环境，需要手动编译和管理进程。
+1.  **网关模式 (Gateway Mode) - 推荐**:
+    *   **部署方式**: Docker (使用 `macvlan` 网络)
+    *   **功能**: 提供**透明代理**和**防火墙**功能，可作为整个局域网的网关。同时保留了标准的SOCKS5/HTTP转发代理功能。
+    *   **适用场景**: 家庭、办公室或任何需要对局域网设备进行集中流量管理和过滤的场景。
+
+2.  **转发代理模式 (Forward Proxy Mode)**:
+    *   **部署方式**: Docker (使用端口映射) 或直接运行二进制文件。
+    *   **功能**: 仅提供标准的SOCKS5/HTTP转发代理服务。
+    *   **适用场景**: 个人PC或服务器上，为特定应用程序提供代理服务。
 
 ---
 
-## 1. Docker 部署 (推荐)
+## 1. 网关模式部署 (Docker + macvlan) - 推荐
 
-通过 Docker Compose，您可以用一条命令完成服务的部署和启动。
+此模式将 `LiuProxy` 容器变成一个独立的网络设备，拥有自己的局域网IP地址。这使得它可以作为其他设备的网关，实现透明代理。
 
 ### 1.1. 前提条件
 
-*   已安装 [Docker](https://docs.docker.com/engine/install/)
-*   已安装 [Docker Compose](https://docs.docker.com/compose/install/)
+*   一台 **Linux** 主机 (物理机或虚拟机，例如 Ubuntu, Debian, CentOS)。
+*   已安装 [Docker](https://docs.docker.com/engine/install/)。
+*   已安装 [Docker Compose](https://docs.docker.com/compose/install/)。
 
-### 1.2. 目录结构
+### 1.2. 部署步骤
 
-在您的服务器上，创建如下的目录结构：
+#### **步骤 1: 准备部署文件**
+
+在你的 Linux 主机上，创建一个部署目录，并组织好文件结构：
 
 ```
 /opt/liuproxy/
@@ -26,129 +37,130 @@
 └── configs/
     ├── liuproxy.ini
     ├── servers.json
-    └── routing_rules.json
+    └── settings.json
 ```
 
-*   **`docker-compose.yml`**: 复制项目根目录下的同名文件到这里。
-*   **`configs/`**: 将您本地项目中的 `configs` 目录完整复制到这里。
-    *   **`liuproxy.ini`**: 这是您的主配置文件。
-    *   **`servers.json`**: 如果您已有服务器列表，可以放在这里。如果不存在，系统首次启动时会创建一个空的。
-    *   **`routing_rules.json`**: 路由规则文件，如果不存在，系统会使用默认规则。
+1.  **`docker-compose.yml`**: 复制项目根目录下的 `docker-compose.yml` 文件到 `/opt/liuproxy/`。
+2.  **`configs/` 目录**: 将你开发环境中的 `configs` 目录完整复制到 `/opt/liuproxy/`。
 
-### 1.3. 配置 `liuproxy.ini`
+#### **步骤 2: 创建 `macvlan` Docker 网络 (只需一次)**
 
-在启动前，请务必检查并修改 `/opt/liuproxy/configs/liuproxy.ini` 文件。
+你需要告诉 Docker 创建一个特殊的网络，让容器可以直接连接到你的局域网。
 
-一个推荐的最小化配置如下：
+1.  **查找你的网络信息**:
+    *   **物理网卡**: 运行 `ip a`，找到连接到你路由器的网卡名，通常是 `eth0`, `eno1`, `ens18` 等。
+    *   **子网和网关**: 运行 `ip route | grep default`，找到你的局域网子网（如 `192.168.0.0/24`）和主路由器IP（如 `192.168.0.1`）。
 
-```ini
-[common]
-mode           = local
-maxConnections = 16
-bufferSize     = 4096
-crypt          = 125
+2.  **执行创建命令**:
+    运行以下命令，并**确保替换为你自己的网络信息**。
+    ```bash
+    # docker network create -d macvlan \
+      --subnet=<你的子网> \
+      --gateway=<你的主路由器IP> \
+      -o parent=<你的物理网卡名> \
+      <给这个网络起一个名字>
 
-[local]
-unified_port = 9088
-web_port     = 8081
-; 强烈建议首次部署时设置用户名和密码
-web_user     = your_admin_user
-web_password = your_secure_password
+    # 示例:
+    docker network create -d macvlan \
+      --subnet=192.168.0.0/24 \
+      --gateway=192.168.0.1 \
+      -o parent=eno1 \
+      maclan_net
+    ```
+    *   这里的 `maclan_net` 就是我们网络的“真实名称”。
 
-[log]
-level = info ; 生产环境建议使用 info 级别
+#### **步骤 3: 配置 `docker-compose.yml`**
 
-[Gateway]
-sticky_session_ttl = 300
+打开 `/opt/liuproxy/docker-compose.yml` 文件，根据你的网络环境进行**两处必要修改**。
+
+```yaml
+version: '3.9'
+
+services:
+  gateway:
+    image: liuproxy-gateway:latest
+    # ... (其他部分保持不变) ...
+    networks:
+      app_net:
+        # 【修改 1】为容器指定一个唯一的、未被占用的局域网IP
+        ipv4_address: 192.168.0.101
+
+networks:
+  app_net:
+    external: true
+    # 【修改 2】将 'maclan' 替换为你在上一步创建的网络名
+    name: maclan_net
 ```
+*   **`ipv4_address`**: 必须是你的局域网中一个**空闲的IP地址**。建议在路由器上为这个IP地址保留，避免冲突。
+*   **`name`**: 必须与你 `docker network create` 时使用的网络名完全一致。
 
-**重要**:
-*   确保 `unified_port` 和 `web_port` 没有被服务器上的其他应用占用。
-*   为了安全，**务必设置 `web_user` 和 `web_password`**。
-
-### 1.4. 启动服务
+#### **步骤 4: 启动服务**
 
 在 `/opt/liuproxy/` 目录下，执行以下命令：
 
 ```bash
 docker-compose up -d
 ```
+服务启动后，`LiuProxy` 容器现在就以你指定的IP（例如 `192.168.0.101`）在你的局域网中运行了。
 
-该命令会：
-1.  在后台拉取或构建 `liuproxy` 的 Docker 镜像。
-2.  创建一个名为 `liuproxy_local_service` 的容器。
-3.  将本地的 `./configs` 目录挂载到容器的 `/app/configs`。
-4.  将容器的 `9088` 和 `8081` 端口映射到主机的 `127.0.0.1`，这意味着只有本机可以访问。
+### 1.3. 使用与验证
 
-### 1.5. 验证与管理
+#### **配置局域网设备**
+要让设备通过 `LiuProxy` 上网，你有两种选择：
 
-*   **查看日志**: `docker-compose logs -f`
-*   **停止服务**: `docker-compose down`
-*   **重启服务**: `docker-compose restart`
+1.  **修改主路由器 (推荐)**:
+    *   登录你的主路由器管理界面。
+    *   找到 DHCP 服务器设置。
+    *   将 **默认网关 (Default Gateway)** 的地址修改为 `LiuProxy` 容器的IP (例如 `192.168.0.101`)。
+    *   保存设置并重启路由器或让设备重新获取IP。
+    *   现在，局域网内所有设备的流量都会默认通过 `LiuProxy`。
 
----
+2.  **手动修改单个设备**:
+    *   在你的手机或电脑的网络设置中，将 **网关 (Gateway)** 手动设置为 `LiuProxy` 容器的IP。
+    *   这种方式只影响当前设备。
 
-## 2. 二进制部署
+#### **访问 Web UI**
+*   在**任何一台**与 `LiuProxy` 容器在**同一个局域网**的设备上（**但不能是运行Docker的宿主机本身**），打开浏览器。
+*   访问 `http://<容器的IP地址>:8082` (例如 `http://192.168.0.101:8082`)。
+*   你可以在 "Monitor" 页面看到实时流量，在 "Firewall" 和 "Routing" 页面配置规则。
 
-适用于您希望直接在主机上运行 Go 程序的环境。
-
-### 2.1. 前提条件
-
-*   已安装 Go 1.24 或更高版本。
-*   Linux 或 macOS 操作系统。
-
-### 2.2. 编译
-
-1.  克隆项目代码到您的服务器。
-2.  在项目根目录 (`liuproxy_go/`) 下，执行编译命令：
-
-    ```bash
-    go build -o liuproxy-go ./cmd/local
-    ```
-
-    这将在当前目录下生成一个名为 `liuproxy-go` 的可执行文件。
-
-### 2.3. 目录结构
-
-确保您的目录结构如下：
-
-```
-/path/to/your/deployment/
-├── liuproxy-go          # 编译好的二进制文件
-└── configs/
-    ├── liuproxy.ini
-    ├── servers.json
-    └── routing_rules.json
-```
-
-### 2.4. 启动服务
-
-在部署目录下 (`/path/to/your/deployment/`)，执行以下命令启动服务：
-
-```bash
-./liuproxy-go --configdir=configs
-```
-
-*   `--configdir=configs` 参数告诉程序去当前目录下的 `configs` 文件夹中寻找配置文件。
-
-为了让服务在后台持续运行，建议使用 `systemd` 或 `supervisor` 等进程管理工具。
+> **重要提示: `macvlan` 的网络限制**
+> 出于安全和网络协议栈的设计，**运行Docker的宿主机无法直接通过 `macvlan` IP 访问容器**。例如，在IP为 `192.168.0.100` 的宿主机上，你无法 `ping` 或访问 `192.168.0.101`。请始终使用局域网内的**其他设备**（如你的手机或另一台电脑）来管理和测试。
 
 ---
 
-## 3. 初次使用
+## 2. 转发代理模式部署
 
-部署并启动服务后：
+此模式更简单，但功能受限，无法作为透明网关。
 
-1.  **访问 Web UI**: 打开浏览器，访问 `http://<您的服务器IP>:8081`。
-2.  **登录**: 如果您在 `liuproxy.ini` 中配置了 `web_user` 和 `web_password`，浏览器会弹出认证窗口，请输入凭据登录。
-3.  **添加服务器**:
-    *   点击 "Add New Server" 按钮。
-    *   填写您的远程服务器信息（如 VLESS 或 GoRemote 的配置）。
-    *   `Local Port` 字段可以填写 `0`，让系统自动分配一个可用端口。
-    *   点击 "Save"。
-4.  **激活服务器**: 在服务器列表中，找到您刚刚添加的服务器，点击 "Activate" 按钮。
-5.  **配置客户端**:
-    *   将您的系统或浏览器的代理设置为 **SOCKS5** 或 **HTTP** 代理。
-    *   服务器地址: `<您的服务器IP>`
-    *   端口: `9088` (或您在 `liuproxy.ini` 中设置的 `unified_port`)
-6.  **开始使用**: 现在，您的网络流量将通过 `LiuProxy` 进行代理。您可以在 Web UI 的日志面板中看到实时的系统状态信息。
+### 2.1. Docker 部署 (端口映射)
+
+使用 `docker-compose.yml` 的一个简化版本，将容器端口映射到主机。
+
+```yaml
+version: '3.9'
+
+services:
+  gateway:
+    image: liuproxy-gateway:latest
+    container_name: liuproxy_gateway_service
+    build: .
+    volumes:
+      - ./configs:/app/configs
+    ports:
+      # 将容器的 8082 端口映射到主机的 8082 端口
+      - "8082:8082"
+      # 将容器的 9099 端口映射到主机的 9099 端口
+      - "9099:9099"
+    restart: unless-stopped
+```
+启动后，你可以通过 `http://<主机IP>:8082` 访问UI，并将客户端代理设置为 `<主机IP>:9099`。
+
+### 2.2. 二进制部署
+
+适用于不使用 Docker 的环境。
+
+1.  **编译**: 在项目根目录下运行 `go build -o liuproxy-gateway ./cmd/local`。
+2.  **运行**: 将编译好的 `liuproxy-gateway` 文件和 `configs` 目录放在一起，然后执行 `./liuproxy-gateway --configdir=configs`。
+```
+

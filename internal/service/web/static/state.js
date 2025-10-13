@@ -55,12 +55,32 @@ export function mergeRuntimeData(healthData) {
     const healthStatus = healthData.healthStatus || {};
     const metrics = healthData.metrics || {};
     const runtimeInfo = healthData.runtimeInfo || {};
+    const exitIPs = healthData.exitIPs || {};
 
     serversCache.forEach(server => {
         server.health = healthStatus[server.id] || 0; // 0: Unknown, 1: Up, 2: Down
+        server.exitIP = exitIPs[server.id] || '';
         const serverMetrics = metrics[server.id];
-        server.connections = serverMetrics ? serverMetrics.activeConnections : -1;
-        server.latency = serverMetrics ? serverMetrics.latency : -1;
+
+        if (serverMetrics) {
+            // Store previous values before updating
+            server.lastUplink = server.uplink;
+            server.lastDownlink = server.downlink;
+            server.lastUpdateTime = server.updateTime;
+
+            // Update with new values from API
+            server.connections = serverMetrics.activeConnections;
+            server.latency = serverMetrics.latency;
+            server.uplink = serverMetrics.uplink;
+            server.downlink = serverMetrics.downlink;
+            server.updateTime = Date.now();
+        } else {
+            // Reset metrics if server is not in the new data
+            server.connections = -1;
+            server.latency = -1;
+            server.uplink = undefined;
+            server.downlink = undefined;
+        }
 
         const serverRuntimeInfo = runtimeInfo[server.id];
         if (serverRuntimeInfo && serverRuntimeInfo.Port > 0) {

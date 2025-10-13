@@ -2,9 +2,10 @@
   "remarks": "Test GoRemote Server",
   "type": "goremote",
   "localPort": 1080,
-  "address": "tcp.us-west-1.clawcloudrun.com",
-  "port": 39031,
+  "address": "127.0.0.1",
+  "port": 10089,
   "scheme": "ws",
   "path": "/tunnel",
-  "host": "tcp.us-west-1.clawcloudrun.com"
+  "host": "",
+  "multiplex": true
 }

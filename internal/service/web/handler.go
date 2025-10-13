@@ -6,6 +6,7 @@ import (
 	"liuproxy_gateway/internal/shared/globalstate"
 	"liuproxy_gateway/internal/shared/logger"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,7 +27,60 @@ type ServerController interface {
 	AddServerProfile(profile *types.ServerProfile) error
 	UpdateServerProfile(id string, updatedProfile *types.ServerProfile) error
 	DeleteServerProfile(id string) error
+	DuplicateServerProfile(id string) (*types.ServerProfile, error)
 	GetRecentClientIPs() []string
+	GetRecentTargets() []string
+	ApplyChanges() error
+}
+
+// --- 新的系统环境 API ---
+
+// SystemEnvSettings 定义了要从环境变量中读取并返回给前端的设置
+type SystemEnvSettings struct {
+	TCPEnabled  bool   `json:"tcp_enabled"`
+	UDPEnabled  bool   `json:"udp_enabled"`
+	TProxyPort  string `json:"tproxy_port"`
+	ExcludedIPs string `json:"excluded_ips"`
+}
+
+// HandleGetSystemEnv 处理 GET /api/system/env 请求
+func (h *Handler) HandleGetSystemEnv(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	// 从环境变量读取值，并提供默认值
+	tcpEnabled, _ := strconv.ParseBool(os.Getenv("TRANSPARENT_PROXY_TCP_ENABLED"))
+	udpEnabled, _ := strconv.ParseBool(os.Getenv("TRANSPARENT_PROXY_UDP_ENABLED"))
+
+	// 对于没有设置环境变量的情况，Go的ParseBool会返回false，我们需要校正为默认的true
+	if os.Getenv("TRANSPARENT_PROXY_TCP_ENABLED") == "" {
+		tcpEnabled = true
+	}
+	if os.Getenv("TRANSPARENT_PROXY_UDP_ENABLED") == "" {
+		udpEnabled = true
+	}
+
+	tproxyPort := os.Getenv("TPROXY_PORT")
+	if tproxyPort == "" {
+		tproxyPort = "12345"
+	}
+
+	excludedIPs := os.Getenv("EXCLUDED_IPS")
+	if excludedIPs == "" {
+		excludedIPs = "0.0.0.0/8,10.0.0.0/8,127.0.0.0/8,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16,224.0.0.0/4,240.0.0.0/4"
+	}
+
+	settings := SystemEnvSettings{
+		TCPEnabled:  tcpEnabled,
+		UDPEnabled:  udpEnabled,
+		TProxyPort:  tproxyPort,
+		ExcludedIPs: excludedIPs,
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(settings)
 }
 
 type Handler struct {
@@ -106,13 +160,15 @@ func (h *Handler) HandleGetClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. 获取所有已配置的 source_ip 规则中的IP
+	// 1. 获取所有路由规则中已经配置的目标 (domain 和 dest_ip)
 	currentSettings := h.settingsManager.Get()
-	configuredIPs := make(map[string]struct{})
+	configuredValues := make(map[string]struct{})
+
 	for _, rule := range currentSettings.Routing.Rules {
-		if rule.Type == string(settings.RuleTypeSourceIP) {
-			for _, val := range rule.Value {
-				configuredIPs[val] = struct{}{}
+		// 我们只关心 domain 和 dest_ip 类型的规则值
+		if rule.Type == string(settings.RuleTypeDomain) || rule.Type == string(settings.RuleTypeDestIP) {
+			for _, value := range rule.Value {
+				configuredValues[value] = struct{}{}
 			}
 		}
 	}
@@ -122,9 +178,9 @@ func (h *Handler) HandleGetClients(w http.ResponseWriter, r *http.Request) {
 
 	// 3. 过滤掉已经配置过的IP
 	availableIPs := make([]string, 0)
-	for _, ip := range recentIPs {
-		if _, exists := configuredIPs[ip]; !exists {
-			availableIPs = append(availableIPs, ip)
+	for _, recentIP := range recentIPs {
+		if _, exists := configuredValues[recentIP]; !exists {
+			availableIPs = append(availableIPs, recentIP)
 		}
 	}
 
@@ -132,16 +188,51 @@ func (h *Handler) HandleGetClients(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(availableIPs)
 }
 
-// --- 旧的/现有的 API ---
+// HandleGetRecentTargets (MODIFIED to filter existing rule values)
+func (h *Handler) HandleGetRecentTargets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	availableTargets := h.controller.GetRecentTargets()
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(availableTargets)
+}
 
-// HandleStatus 保持不变
+// HandleApplyChanges - 处理 POST /api/apply_changes 请求
+func (h *Handler) HandleApplyChanges(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	logger.Info().Msg("[Handler] Received request to apply configuration changes.")
+
+	if err := h.controller.ApplyChanges(); err != nil {
+		http.Error(w, "Failed to trigger apply changes: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"message": "Applying changes in the background."}`))
+}
+
 func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
+	// 1. 扩展匿名 StatusResponse 结构体，以包含流量统计
+	type MetricsWithTraffic struct {
+		ActiveConnections int64  `json:"activeConnections"`
+		Latency           int64  `json:"latency"`
+		Uplink            uint64 `json:"uplink"`
+		Downlink          uint64 `json:"downlink"`
+	}
 	type StatusResponse struct {
 		GlobalStatus string                         `json:"globalStatus"`
 		RuntimeInfo  map[string]*types.ListenerInfo `json:"runtimeInfo"`
 		HealthStatus map[string]types.HealthStatus  `json:"healthStatus"`
-		Metrics      map[string]*types.Metrics      `json:"metrics"`
+		Metrics      map[string]*MetricsWithTraffic `json:"metrics"`
+		ExitIPs      map[string]string              `json:"exitIPs"`
 	}
+	//logger.Debug().Msg("[Handler] HandleStatus: Fetching current server states...")
 
 	// 从统一的状态源获取所有服务器状态
 	serverStates := h.controller.GetServerStates()
@@ -149,14 +240,29 @@ func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
 	// 手动构建前端需要的三个独立的 map
 	runtimeInfo := make(map[string]*types.ListenerInfo)
 	healthStatus := make(map[string]types.HealthStatus)
-	metrics := make(map[string]*types.Metrics)
+	metrics := make(map[string]*MetricsWithTraffic)
+	exitIPs := make(map[string]string)
 
 	for id, state := range serverStates {
 		if state.Instance != nil {
 			runtimeInfo[id] = state.Instance.GetListenerInfo()
 		}
 		healthStatus[id] = state.Health
-		metrics[id] = state.Metrics
+		exitIPs[id] = state.ExitIP
+
+		// 2. 填充流量数据
+		traffic := types.TrafficStats{} // 默认值
+		if state.Instance != nil {
+			traffic = state.Instance.GetTrafficStats()
+			// logger.Debug().Str("server_id", id).Uint64("uplink", traffic.Uplink).Uint64("downlink", traffic.Downlink).Msg("Fetching traffic stats for server.")
+		}
+
+		metrics[id] = &MetricsWithTraffic{
+			ActiveConnections: state.Metrics.ActiveConnections,
+			Latency:           state.Metrics.Latency,
+			Uplink:            traffic.Uplink,
+			Downlink:          traffic.Downlink,
+		}
 	}
 
 	response := StatusResponse{
@@ -164,6 +270,7 @@ func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
 		RuntimeInfo:  runtimeInfo,
 		HealthStatus: healthStatus,
 		Metrics:      metrics,
+		ExitIPs:      exitIPs,
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -199,6 +306,24 @@ func (h *Handler) HandleSetServerActiveState(w http.ResponseWriter, r *http.Requ
 }
 
 // HandleServers (CRUD) 保持不变
+func (h *Handler) handleServersCRUD(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch r.Method {
+	case http.MethodGet:
+		h.getServers(w, r)
+	case http.MethodPost:
+		h.addServer(w, r)
+	case http.MethodPut:
+		h.updateServer(w, r)
+	case http.MethodDelete:
+		h.deleteServer(w, r)
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// HandleServers (CRUD) 保持不变
 func (h *Handler) HandleServers(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -216,7 +341,44 @@ func (h *Handler) HandleServers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ... (getServers, addServer, updateServer, deleteServer 的实现保持不变) ...
+// HandleServerActions handles non-CRUD actions like duplicating a server.
+func (h *Handler) HandleServerActions(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/servers/")
+	parts := strings.Split(path, "/")
+
+	// Expects path like: "{uuid}/duplicate"
+	if len(parts) == 2 && parts[1] == "duplicate" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		id := parts[0]
+		h.duplicateServer(w, r, id)
+		return
+	}
+	http.NotFound(w, r)
+}
+
+func (h *Handler) duplicateServer(w http.ResponseWriter, r *http.Request, id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if id == "" {
+		http.Error(w, "Missing server ID", http.StatusBadRequest)
+		return
+	}
+
+	newProfile, err := h.controller.DuplicateServerProfile(id)
+	if err != nil {
+		http.Error(w, "Failed to duplicate server: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(newProfile)
+}
+
 func (h *Handler) getServers(w http.ResponseWriter, r *http.Request) {
 	profiles := h.controller.GetAllServerProfilesSorted()
 	w.Header().Set("Content-Type", "application/json")

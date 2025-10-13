@@ -1,4 +1,3 @@
-// --- START OF COMPLETE REPLACEMENT for internal/web/server.go ---
 package web
 
 import (
@@ -59,8 +58,8 @@ func StartServer(
 	serversPath string,
 	settingsManager *settings.SettingsManager,
 	controller ServerController,
+	hub *Hub,
 ) {
-
 	if cfg.LocalConf.WebPort <= 0 {
 		log.Println("[WebServer] Web UI is disabled (web_port is 0 or not set).")
 		return
@@ -75,12 +74,22 @@ func StartServer(
 
 	// 旧的服务器管理 API
 	mux.Handle("/api/servers", basicAuthMiddleware(http.HandlerFunc(handler.HandleServers), webUser, webPassword))
-	mux.Handle("/api/servers/set_active_state", basicAuthMiddleware(http.HandlerFunc(handler.HandleSetServerActiveState), webUser, webPassword))
+	mux.Handle("/api/servers/", basicAuthMiddleware(http.HandlerFunc(handler.HandleServerActions), webUser, webPassword))
 
-	// 新的统一配置管理 API
+	mux.Handle("/api/servers/set_active_state", basicAuthMiddleware(http.HandlerFunc(handler.HandleSetServerActiveState), webUser, webPassword))
+	mux.Handle("/api/apply_changes", basicAuthMiddleware(http.HandlerFunc(handler.HandleApplyChanges), webUser, webPassword))
+
+	// 统一配置管理 API
 	mux.Handle("/api/settings", basicAuthMiddleware(http.HandlerFunc(handler.HandleGetSettings), webUser, webPassword))
 	mux.Handle("/api/settings/", basicAuthMiddleware(http.HandlerFunc(handler.HandleUpdateSettings), webUser, webPassword)) // 捕获 /api/settings/{module}
 	mux.Handle("/api/clients", basicAuthMiddleware(http.HandlerFunc(handler.HandleGetClients), webUser, webPassword))
+	mux.Handle("/api/system/env", basicAuthMiddleware(http.HandlerFunc(handler.HandleGetSystemEnv), webUser, webPassword))
+	mux.Handle("/api/recent_targets", basicAuthMiddleware(http.HandlerFunc(handler.HandleGetRecentTargets), webUser, webPassword))
+
+	// --- WebSocket Endpoint (公开，无需认证) ---
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		ServeWs(hub, w, r)
+	})
 
 	// 公开的状态 API
 	mux.HandleFunc("/api/status", handler.HandleStatus)
@@ -96,7 +105,7 @@ func StartServer(
 	// 主页需要认证
 	rootHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 路由 /settings 到 index.html
-		if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/settings") {
+		if r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/settings") || strings.HasPrefix(r.URL.Path, "/monitor") {
 			index, err := staticFiles.ReadFile("static/index.html")
 			if err != nil {
 				http.Error(w, "Could not load index.html", http.StatusInternalServerError)

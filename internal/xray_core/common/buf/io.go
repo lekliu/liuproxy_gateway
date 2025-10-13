@@ -65,7 +65,6 @@ func NewReader(reader io.Reader) Reader {
 }
 
 // NewPacketReader creates a new PacketReader based on the given reader.
-
 func isPacketWriter(writer io.Writer) bool {
 	if _, ok := writer.(net.PacketConn); ok {
 		return true

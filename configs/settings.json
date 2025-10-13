@@ -1,6 +1,6 @@
 {
   "gateway": {
-    "sticky_session_mode": "conditional",
+    "sticky_session_mode": "disabled",
     "sticky_session_ttl": 300,
     "sticky_rules": [
       "*.google.com",
@@ -14,9 +14,9 @@
         "priority": 34,
         "type": "domain",
         "value": [
-          ".baidu.com",
-          ".fds.com",
-          ".ff.com"
+          "baidu.com",
+          "pss.bdstatic.com",
+          "himg.bdimg.com"
         ],
         "target": "DIRECT"
       },
@@ -29,22 +29,37 @@
         "target": "cloudflare"
       },
       {
-        "priority": 99,
-        "type": "domain",
-        "value": [
-          ".yyy"
-        ],
-        "target": "DIRECT"
-      },
-      {
         "priority": 65,
-        "type": "domain",
+        "type": "source_ip",
         "value": [
-          ".gg"
+          "127.0.0.1"
         ],
-        "target": "DIRECT"
+        "target": "5108"
       }
     ]
   },
-  "logging": {}
+  "logging": {},
+  "firewall": {
+    "enabled": true,
+    "rules": [
+      {
+        "priority": 89,
+        "source_cidr": [
+          "183.89.2.3"
+        ],
+        "action": "deny"
+      },
+      {
+        "priority": 100,
+        "source_cidr": [
+          "127.0.1.28"
+        ],
+        "action": "allow"
+      },
+      {
+        "priority": 9999,
+        "action": "allow"
+      }
+    ]
+  }
 }

@@ -3,16 +3,20 @@ package worker
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
-	"liuproxy_gateway/internal/shared/globalstate"
+	"golang.org/x/net/proxy"
+	"io"
 	protocol2 "liuproxy_gateway/internal/shared/protocol"
 	"liuproxy_gateway/internal/shared/securecrypt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,15 +34,19 @@ type WorkerStrategy struct {
 	activeConnections atomic.Int64
 	logger            zerolog.Logger
 	activeConns       sync.Map
+	uplinkBytes       atomic.Uint64
+	downlinkBytes     atomic.Uint64
+	stateManager      types.StateManager
 }
 
 // Ensure WorkerStrategy implements TunnelStrategy interface
 var _ types.TunnelStrategy = (*WorkerStrategy)(nil)
 
-func NewWorkerStrategy(cfg *types.Config, profile *types.ServerProfile) (types.TunnelStrategy, error) {
+func NewWorkerStrategy(cfg *types.Config, profile *types.ServerProfile, stateManager types.StateManager) (types.TunnelStrategy, error) {
 	return &WorkerStrategy{
-		config:  cfg,
-		profile: profile,
+		config:       cfg,
+		profile:      profile,
+		stateManager: stateManager,
 		logger: log.With().
 			Str("strategy_type", "worker").
 			Str("server_id", profile.ID).
@@ -46,25 +54,9 @@ func NewWorkerStrategy(cfg *types.Config, profile *types.ServerProfile) (types.T
 	}, nil
 }
 
-func (s *WorkerStrategy) Initialize() error {
-	addr := fmt.Sprintf("127.0.0.1:%d", s.profile.LocalPort)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("worker strategy failed to listen on %s: %w", addr, err)
-	}
-	s.listener = listener
-
-	tcpAddr := s.listener.Addr().(*net.TCPAddr)
-	s.listenerInfo = &types.ListenerInfo{
-		Address: tcpAddr.IP.String(),
-		Port:    tcpAddr.Port,
-	}
-
-	s.logger.Info().Str("strategy", "worker").Str("listen_addr", s.listener.Addr().String()).Msg("Strategy listener started")
-
-	s.waitGroup.Add(1)
-	go s.acceptLoop()
-
+// InitializeForGateway 在网关模式下被调用。对于worker这种无状态策略，这是一个空操作。
+func (s *WorkerStrategy) InitializeForGateway() error {
+	s.logger.Debug().Msg("Worker: Initializing for Gateway (no-op).")
 	return nil
 }
 
@@ -77,8 +69,8 @@ func (s *WorkerStrategy) acceptLoop() {
 			return
 		}
 
-		s.activeConns.Store(conn, struct{}{}) // 注册连接
-		s.activeConnections.Add(1)            // 增加计数器
+		s.activeConns.Store(conn, struct{}{})
+		s.activeConnections.Add(1)
 		s.waitGroup.Add(1)
 		go func(c net.Conn) {
 			defer s.waitGroup.Done()
@@ -87,7 +79,7 @@ func (s *WorkerStrategy) acceptLoop() {
 					s.logger.Error().Msgf("[WorkerStrategy] Panic recovered in connection handler for %s: %v", c.RemoteAddr(), r)
 				}
 				c.Close()
-				s.activeConnections.Add(-1) // 减少计数器
+				s.activeConnections.Add(-1)
 				s.activeConns.Delete(c)
 			}()
 			s.handleClientConnection(c)
@@ -95,96 +87,16 @@ func (s *WorkerStrategy) acceptLoop() {
 	}
 }
 
-func (s *WorkerStrategy) handleClientConnection(plainConn net.Conn) {
-	reader := bufio.NewReader(plainConn)
-	agent := NewAgent(s.config)
-	cmd, targetAddr, err := agent.HandshakeWithClient(plainConn, reader)
-	if err != nil {
-		s.logger.Debug().Err(err).Str("client_ip", plainConn.RemoteAddr().String()).Msg("Worker SOCKS5 handshake failed")
-		return
-	}
-
-	if cmd != 1 { // 1 = CONNECT
-		if cmd == 3 { // 3 = UDP ASSOCIATE, Worker不支持
-			// 明确回复不支持UDP
-			_, _ = plainConn.Write([]byte{0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0}) // Address type not supported
-		}
-		s.logger.Debug().Int("command", int(cmd)).Msg("Worker received unsupported SOCKS5 command")
-		return
-	}
-
-	tunnelConn, cipher, err := s.createTunnel()
-	if err != nil {
-		s.logger.Error().Err(err).Msg("[WorkerStrategy] Failed to create tunnel")
-		return
-	}
-	defer tunnelConn.Close()
-
-	const streamID uint16 = 1
-	packet := protocol2.Packet{
-		StreamID: streamID,
-		Flag:     protocol2.FlagControlNewStreamTCP,
-		Payload:  buildMetadataForWorker(1, targetAddr),
-	}
-
-	if err := protocol2.WriteSecurePacket(tunnelConn, &packet, cipher); err != nil {
-		s.logger.Error().Err(err).Msg("[WorkerStrategy] Failed to write NewStream request")
-		return
-	}
-
-	if err := s.waitForSuccess(tunnelConn); err != nil {
-		s.logger.Error().Err(err).Msg("[WorkerStrategy] Did not receive success from worker")
-		return
-	}
-
-	_, _ = plainConn.Write([]byte{0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
-
-	globalstate.GlobalStatus.Set(fmt.Sprintf("Connected (Worker via %s)", s.profile.Address))
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	// Upstream (Client -> Worker): Encrypted
-	go func() {
-		defer wg.Done()
-		defer tunnelConn.Close()
-		buf := make([]byte, s.config.CommonConf.BufferSize)
-		for {
-			n, err := plainConn.Read(buf)
-			if err != nil {
-				closePacket := protocol2.Packet{StreamID: streamID, Flag: protocol2.FlagControlCloseStream}
-				_ = protocol2.WriteSecurePacket(tunnelConn, &closePacket, cipher)
-				return
-			}
-			packet := protocol2.Packet{StreamID: streamID, Flag: protocol2.FlagTCPData, Payload: buf[:n]}
-			if err := protocol2.WriteSecurePacket(tunnelConn, &packet, cipher); err != nil {
-				return
-			}
-		}
-	}()
-
-	// Downstream (Worker -> Client): Unencrypted
-	go func() {
-		defer wg.Done()
-		defer plainConn.Close()
-		for {
-			packet, err := protocol2.ReadUnsecurePacket(tunnelConn)
-			if err != nil {
-				return
-			}
-			if packet.Flag == protocol2.FlagTCPData {
-				if _, err := plainConn.Write(packet.Payload); err != nil {
-					return
-				}
-			} else if packet.Flag == protocol2.FlagControlCloseStream {
-				return
-			}
-		}
-	}()
-	wg.Wait()
+// HandleTraffic 存在以满足接口，但在当前的网关方案中不被直接调用。
+func (s *WorkerStrategy) HandleTraffic(inboundConn net.Conn, reader *bufio.Reader, targetDest string, proto types.Protocol) {
+	s.logger.Warn().Msg("Worker Strategy: HandleTraffic is called, which is unexpected in the new architecture.")
+	inboundConn.Close()
 }
 
 func (s *WorkerStrategy) GetListenerInfo() *types.ListenerInfo {
+	if s.listener == nil {
+		return nil // In Gateway mode
+	}
 	return s.listenerInfo
 }
 
@@ -204,7 +116,6 @@ func (s *WorkerStrategy) CloseTunnel() {
 			s.logger.Info().Str("listen_addr", s.listener.Addr().String()).Msg("[WorkerStrategy] Closing listener")
 			s.listener.Close()
 		}
-		// 在等待 WaitGroup 之前，强制关闭所有活动的连接
 		s.activeConns.Range(func(key, value interface{}) bool {
 			if conn, ok := key.(net.Conn); ok {
 				conn.Close()
@@ -217,54 +128,58 @@ func (s *WorkerStrategy) CloseTunnel() {
 }
 
 func (s *WorkerStrategy) UpdateServer(profile *types.ServerProfile) error {
-	// Worker strategy connections are short-lived, typically no need for hot-update.
-	// The AppServer's ReloadStrategy is sufficient.
-	return fmt.Errorf("worker strategy does not support hot-update")
-}
-
-// CheckHealth for WorkerStrategy performs a real connection attempt to the remote worker.
-func (s *WorkerStrategy) CheckHealth() error {
-	s.logger.Debug().Msg("WorkerStrategy.CheckHealth: Attempting to create tunnel for health check...")
-	conn, _, err := s.createTunnel()
-	if err != nil {
-		s.logger.Warn().Err(err).Msg("WorkerStrategy.CheckHealth: Failed.")
-		return err
-	}
-	// We must close the connection immediately as it's just for a health check.
-	conn.Close()
-	s.logger.Debug().Msg("WorkerStrategy.CheckHealth: Passed.")
+	s.profile = profile
+	s.logger = log.With().
+		Str("strategy_type", "worker").
+		Str("server_id", profile.ID).
+		Str("remarks", profile.Remarks).Logger()
+	s.logger.Info().Msg("Worker profile updated. New settings will apply to subsequent connections.")
 	return nil
 }
 
 func (s *WorkerStrategy) createTunnel() (net.Conn, *securecrypt.Cipher, error) {
+	l := s.logger.With().Str("func", "createTunnel").Logger()
+	l.Debug().Msg("Attempting to create tunnel...")
+
 	u := url.URL{
 		Scheme: s.profile.Scheme,
 		Host:   net.JoinHostPort(s.profile.Address, strconv.Itoa(s.profile.Port)),
 		Path:   s.profile.Path,
 	}
+	l.Debug().Str("url", u.String()).Str("edge_ip", s.profile.EdgeIP).Msg("Dialing worker...")
 	tunnelConn, err := Dial(u.String(), s.profile.EdgeIP)
 	if err != nil {
+		l.Error().Err(err).Msg("Dial failed.")
 		return nil, nil, err
 	}
+	l.Debug().Msg("Dial successful.")
 	cipher, err := securecrypt.NewCipherWithAlgo(s.config.CommonConf.Crypt, securecrypt.AES_256_GCM)
 	if err != nil {
+		l.Error().Err(err).Msg("Failed to create cipher.")
 		_ = tunnelConn.Close()
 		return nil, nil, err
 	}
+	l.Debug().Msg("Tunnel created successfully.")
 	return tunnelConn, cipher, nil
 }
 
 // waitForSuccess expects an UNENCRYPTED success packet from the worker.
 func (s *WorkerStrategy) waitForSuccess(conn net.Conn) error {
+	l := s.logger.With().Str("func", "waitForSuccess").Logger()
+	l.Debug().Msg("Waiting for success packet...")
+
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	defer conn.SetReadDeadline(time.Time{})
 	packet, err := protocol2.ReadUnsecurePacket(conn)
 	if err != nil {
+		l.Error().Err(err).Msg("Failed to read packet.")
 		return err
 	}
 	if packet.Flag != protocol2.FlagControlNewStreamTCPSuccess {
+		l.Warn().Uint8("flag", packet.Flag).Msg("Received unexpected flag.")
 		return fmt.Errorf("unexpected flag from worker: got %d, want %d", packet.Flag, protocol2.FlagControlNewStreamTCPSuccess)
 	}
+	l.Debug().Msg("Success packet received.")
 	return nil
 }
 
@@ -291,4 +206,91 @@ func buildMetadataForWorker(cmd byte, targetAddr string) []byte {
 	buf.Write(addrBytes)
 	_ = binary.Write(&buf, binary.BigEndian, uint16(port))
 	return buf.Bytes()
+}
+
+func (s *WorkerStrategy) GetTrafficStats() types.TrafficStats {
+	return types.TrafficStats{
+		Uplink:   s.uplinkBytes.Load(),
+		Downlink: s.downlinkBytes.Load(),
+	}
+}
+
+// CheckHealth (旧接口实现): 轻量级TCP拨号，用于移动端。
+func (s *WorkerStrategy) CheckHealth() error {
+	s.logger.Debug().Msg("WorkerStrategy.CheckHealth: Attempting to create tunnel for health check...")
+	conn, _, err := s.createTunnel()
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("WorkerStrategy.CheckHealth: Failed.")
+		return err
+	}
+	conn.Close()
+	s.logger.Debug().Msg("WorkerStrategy.CheckHealth: Passed.")
+	return nil
+}
+
+func (s *WorkerStrategy) CheckHealthAdvanced() (latency int64, exitIP string, err error) {
+	l := s.logger.With().Str("func", "CheckHealthAdvanced").Logger()
+	l.Debug().Msg("Starting advanced health check...")
+
+	pipeConn, err := s.GetSocksConnection()
+	if err != nil {
+		l.Error().Err(err).Msg("Failed to get pipe connection.")
+		return -1, "", fmt.Errorf("worker CheckHealth: failed to get pipe connection: %w", err)
+	}
+	defer pipeConn.Close()
+
+	dialer, err := proxy.SOCKS5("tcp", "placeholder-unused:1080", nil, &pipeDialer{conn: pipeConn})
+	if err != nil {
+		l.Error().Err(err).Msg("Failed to create SOCKS5 dialer.")
+		return -1, "", fmt.Errorf("worker CheckHealth: failed to create SOCKS5 dialer: %w", err)
+	}
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			l.Debug().Str("network", network).Str("addr", addr).Msg("Transport DialContext called.")
+			return dialer.Dial(network, addr)
+		},
+		DisableKeepAlives: true,
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   10 * time.Second,
+	}
+
+	const healthCheckURL = "https://ipinfo.io/ip"
+	l.Debug().Str("url", healthCheckURL).Msg("Executing HTTP GET request...")
+	start := time.Now()
+	resp, err := client.Get(healthCheckURL)
+	if err != nil {
+		l.Error().Err(err).Msg("HTTP GET request failed.")
+		return -1, "", fmt.Errorf("worker CheckHealth: http get failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	latencyMs := time.Since(start).Milliseconds()
+	l.Debug().Int64("latency_ms", latencyMs).Int("status_code", resp.StatusCode).Msg("HTTP GET request successful.")
+
+	if resp.StatusCode != http.StatusOK {
+		return latencyMs, "", fmt.Errorf("worker CheckHealth: unexpected status code: %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		l.Error().Err(err).Msg("Failed to read response body.")
+		return latencyMs, "", fmt.Errorf("worker CheckHealth: failed to read response body: %w", err)
+	}
+
+	exitIP = strings.TrimSpace(string(body))
+
+	l.Debug().Msg("Advanced health check finished.")
+	return latencyMs, exitIP, nil
+}
+
+// pipeDialer 实现了 proxy.Dialer 接口，但它的 Dial 方法总是返回预设的 net.Conn
+type pipeDialer struct {
+	conn net.Conn
+}
+
+func (d *pipeDialer) Dial(network, addr string) (net.Conn, error) {
+	return d.conn, nil
 }

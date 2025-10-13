@@ -12,5 +12,3 @@ func (n Network) SystemString() string {
 		return "unknown"
 	}
 }
-
-// HasNetwork returns true if the network list has a certain network.

@@ -1,14 +1,18 @@
-// *********** START OF COMPLETE REPLACEMENT for internal/strategy/vless_strategy_native.go ***********
 package vless
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+	"golang.org/x/net/proxy"
+	"io"
 	"liuproxy_gateway/internal/shared/logger"
 	"net"
+	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,10 +31,13 @@ type VlessStrategyNative struct {
 	activeConnections atomic.Int64
 	logger            zerolog.Logger
 	activeConns       sync.Map // 用于追踪所有活跃的客户端连接
+	uplinkBytes       atomic.Uint64
+	downlinkBytes     atomic.Uint64
+	stateManager      types.StateManager
 }
 
-// NewVlessStrategy 是一个工厂函数，根据配置选择使用 xray-core 还是原生实现
-func NewVlessStrategy(cfg *types.Config, profile *types.ServerProfile) (types.TunnelStrategy, error) {
+// NewVlessStrategyNative 创建一个新的 VLESS 原生策略实例。
+func NewVlessStrategy(cfg *types.Config, profile *types.ServerProfile, stateManager types.StateManager) (types.TunnelStrategy, error) {
 	logger.Info().Str("implementation", "native").Msg("Creating VLESS strategy")
 
 	// 检查 profile 是否有效
@@ -38,15 +45,10 @@ func NewVlessStrategy(cfg *types.Config, profile *types.ServerProfile) (types.Tu
 		return nil, fmt.Errorf("vless strategy requires a non-nil profile")
 	}
 
-	// 总是调用原生实现
-	return NewVlessStrategyNative(cfg, profile)
-}
-
-// NewVlessStrategyNative 创建一个新的 VLESS 原生策略实例。
-func NewVlessStrategyNative(cfg *types.Config, profile *types.ServerProfile) (types.TunnelStrategy, error) {
 	return &VlessStrategyNative{
-		config:  cfg,
-		profile: profile,
+		config:       cfg,
+		profile:      profile,
+		stateManager: stateManager,
 		logger: log.With().
 			Str("strategy_type", "vless-native").
 			Str("server_id", profile.ID).
@@ -54,25 +56,9 @@ func NewVlessStrategyNative(cfg *types.Config, profile *types.ServerProfile) (ty
 	}, nil
 }
 
-func (s *VlessStrategyNative) Initialize() error {
-	addr := fmt.Sprintf("127.0.0.1:%d", s.profile.LocalPort)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return fmt.Errorf("native vless: failed to listen on %s: %w", addr, err)
-	}
-	s.listener = listener
-
-	tcpAddr := s.listener.Addr().(*net.TCPAddr)
-	s.listenerInfo = &types.ListenerInfo{
-		Address: tcpAddr.IP.String(),
-		Port:    tcpAddr.Port,
-	}
-
-	s.logger.Info().Str("listen_addr", s.listener.Addr().String()).Msg("Strategy listener started")
-
-	s.waitGroup.Add(1)
-	go s.acceptLoop()
-
+// InitializeForGateway 在网关模式下被调用。对于vless这种无状态策略，这是一个空操作。
+func (s *VlessStrategyNative) InitializeForGateway() error {
+	s.logger.Debug().Msg("VLESS: Initializing for Gateway (no-op).")
 	return nil
 }
 
@@ -90,6 +76,7 @@ func (s *VlessStrategyNative) acceptLoop() {
 	}
 }
 
+// handleClientConnection 是旧的处理逻辑，保持不变以供 acceptLoop 使用
 func (s *VlessStrategyNative) handleClientConnection(clientConn net.Conn) {
 	defer s.activeConns.Delete(clientConn) // 注销连接
 	s.activeConnections.Add(1)
@@ -98,16 +85,14 @@ func (s *VlessStrategyNative) handleClientConnection(clientConn net.Conn) {
 
 	// 将子 logger 注入到 vless 包的处理函数中
 	ctx := s.logger.WithContext(context.Background())
-	HandleConnection(ctx, clientConn, bufio.NewReader(clientConn), s.profile)
+	HandleConnection(ctx, clientConn, bufio.NewReader(clientConn), s.profile, s.stateManager)
 }
 
-// HandleConnection 现在是一个纯粹的分发器，根据网络类型选择处理器。
-func (s *VlessStrategyNative) HandleConnection(clientConn net.Conn, reader *bufio.Reader) {
-	// This method is kept for compatibility but should be deprecated.
-	// New connections are handled by handleClientConnection.
-	s.logger.Warn().Msg("HandleConnection called directly, this is deprecated.")
-	ctx := s.logger.WithContext(context.Background())
-	HandleConnection(ctx, clientConn, reader, s.profile)
+// HandleTraffic 存在以满足接口，但在当前的网关方案中不被直接调用。
+func (s *VlessStrategyNative) HandleTraffic(inboundConn net.Conn, reader *bufio.Reader, targetDest string, proto types.Protocol) {
+	// This logic path is deprecated in favor of GetSocksConnection but kept for interface satisfaction.
+	s.logger.Warn().Msg("VLESS Strategy: HandleTraffic is called, which is unexpected in the new architecture.")
+	inboundConn.Close()
 }
 
 func (s *VlessStrategyNative) GetType() string { return "vless" }
@@ -128,7 +113,12 @@ func (s *VlessStrategyNative) CloseTunnel() {
 	})
 }
 
-func (s *VlessStrategyNative) GetListenerInfo() *types.ListenerInfo { return s.listenerInfo }
+func (s *VlessStrategyNative) GetListenerInfo() *types.ListenerInfo {
+	if s.listener == nil {
+		return nil // In Gateway mode, there is no listener.
+	}
+	return s.listenerInfo
+}
 
 func (s *VlessStrategyNative) GetMetrics() *types.Metrics {
 	return &types.Metrics{ActiveConnections: s.activeConnections.Load()}
@@ -140,28 +130,20 @@ func (s *VlessStrategyNative) UpdateServer(profile *types.ServerProfile) error {
 		Str("strategy_type", "vless-native").
 		Str("server_id", profile.ID).
 		Str("remarks", profile.Remarks).Logger()
-	// 由于现在是每个请求都创建新连接，所以更新 profile 会立即对下一个新连接生效。
 	s.logger.Info().Msg("VLESS native profile updated. New settings will apply to subsequent connections.")
 	return nil
 }
 
-// CheckHealth for VlessStrategyNative performs a real connection attempt to the remote VLESS server.
+// CheckHealth (旧接口实现): 轻量级TCP拨号，用于移动端。
 func (s *VlessStrategyNative) CheckHealth() error {
 	var conn net.Conn
 	var err error
-
 	network := s.profile.Network
 	if network == "" {
-		network = "ws" // Default to ws
+		network = "ws"
 	}
-
-	// We need to call the internal dialer functions from the vless package.
-	// Since they are not exported, we need to temporarily move this logic into the vless package
-	// or export them. For now, let's assume we can call them.
-	// Let's re-implement the dial logic here for simplicity.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*5)
 	defer cancel()
-
 	switch network {
 	case "grpc":
 		conn, err = DialVlessGRPC(ctx, s.profile)
@@ -170,11 +152,78 @@ func (s *VlessStrategyNative) CheckHealth() error {
 	default:
 		err = fmt.Errorf("unsupported network type for health check: %s", network)
 	}
-
 	if err != nil {
 		return err
 	}
-
 	conn.Close()
 	return nil
+}
+
+// pipeDialer 实现了 proxy.Dialer 接口，但它的 Dial 方法总是返回预设的 net.Conn
+type pipeDialer struct {
+	conn net.Conn
+}
+
+func (d *pipeDialer) Dial(network, addr string) (net.Conn, error) {
+	return d.conn, nil
+}
+
+func (s *VlessStrategyNative) CheckHealthAdvanced() (latency int64, exitIP string, err error) {
+	pipeConn, err := s.GetSocksConnection()
+	if err != nil {
+		return -1, "", fmt.Errorf("vless CheckHealth: failed to get pipe connection: %w", err)
+	}
+	defer pipeConn.Close()
+
+	dialer, err := proxy.SOCKS5("tcp", "placeholder-unused:1080", nil, &pipeDialer{conn: pipeConn})
+	if err != nil {
+		pipeConn.Close()
+		return -1, "", fmt.Errorf("vless CheckHealth: failed to create SOCKS5 dialer: %w", err)
+	}
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialer.Dial(network, addr)
+		},
+	}
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   10 * time.Second,
+	}
+
+	const healthCheckURL = "https://www.cloudflare.com/cdn-cgi/trace"
+	start := time.Now()
+	resp, err := client.Get(healthCheckURL)
+	if err != nil {
+		return -1, "", fmt.Errorf("vless CheckHealth: http get failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	latencyMs := time.Since(start).Milliseconds()
+
+	if resp.StatusCode != http.StatusOK {
+		return latencyMs, "", fmt.Errorf("vless CheckHealth: unexpected status code: %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return latencyMs, "", fmt.Errorf("vless CheckHealth: failed to read response body: %w", err)
+	}
+
+	scanner := bufio.NewScanner(bytes.NewReader(body))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "ip=") {
+			exitIP = strings.TrimPrefix(line, "ip=")
+			break
+		}
+	}
+	return latencyMs, exitIP, nil
+}
+
+func (s *VlessStrategyNative) GetTrafficStats() types.TrafficStats {
+	return types.TrafficStats{
+		Uplink:   s.uplinkBytes.Load(),
+		Downlink: s.downlinkBytes.Load(),
+	}
 }

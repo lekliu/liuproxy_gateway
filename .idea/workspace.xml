@@ -9,7 +9,163 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="c6dd1b00-27ef-41d2-b7c8-5f11ac2fafe7" name="Changes" comment="修改 docker-compose.yml 文件">
+      <change afterPath="$PROJECT_DIR$/internal/app/appserver_config.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/app/appserver_state.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/core/gateway/forwarder.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/core/gateway/sniffing.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/core/gateway/transparent_gateway.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/firewall/engine.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/service/web/hub.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/service/web/static/dashboard.js" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/service/web/static/monitor.js" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/shared/counted_conn.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/sys/tproxy/tproxy_linux.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/sys/tproxy/tproxy_other.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/sys/tproxy/tproxy_udp_linux.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/sys/tproxy/tproxy_windows.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/goremote/protocol.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/goremote/ws_dialer.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/httpproxy/strategy.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/vless/forward_proxy.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/vless/transparent_proxy.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/worker/forward_proxy.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/internal/tunnel/worker/transparent_proxy.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/entrypoint.sh" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/test/tls_client.go" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/tools/tools.go" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/DEPLOYMENT.md" beforeDir="false" afterPath="$PROJECT_DIR$/DEPLOYMENT.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Dockerfile" beforeDir="false" afterPath="$PROJECT_DIR$/Dockerfile" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cmd/local/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/local/main.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/cmd/tester/goremote/main.go" beforeDir="false" afterPath="$PROJECT_DIR$/cmd/tester/goremote/main.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/configs/config_goremote.json" beforeDir="false" afterPath="$PROJECT_DIR$/configs/config_goremote.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/configs/liuproxy.ini" beforeDir="false" afterPath="$PROJECT_DIR$/configs/liuproxy.ini" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/configs/servers.json" beforeDir="false" afterPath="$PROJECT_DIR$/configs/servers.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/configs/settings.json" beforeDir="false" afterPath="$PROJECT_DIR$/configs/settings.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/go.mod" beforeDir="false" afterPath="$PROJECT_DIR$/go.mod" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/go.sum" beforeDir="false" afterPath="$PROJECT_DIR$/go.sum" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/goremote.exe" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/app/appserver.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/app/appserver.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/dispatcher/dispatcher.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/dispatcher/sticky_manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/dispatcher/sticky_manager.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/gateway/gateway.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/gateway.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/gateway/http.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/gateway/socks5.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/gateway/socks_client.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/gateway/virtual_strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/gateway/virtual_strategy.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/core/health/checker.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/core/health/checker.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/handler.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/handler.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/server.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/server.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/api.js" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/api.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/app.js" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/app.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/index.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/settings.js" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/settings.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/state.js" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/state.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/style.css" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/style.css" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/service/web/static/ui.js" beforeDir="false" afterPath="$PROJECT_DIR$/internal/service/web/static/ui.js" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/shared/logger/logger.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/logger/logger.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/shared/settings/manager.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/settings/manager.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/shared/settings/types.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/settings/types.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/shared/types/config.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/types/config.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/shared/types/types.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/shared/types/types.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/factory.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/factory.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/agent.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/dialer.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/dialer.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/helpers.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/session.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/socks5_handler.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/goremote/strategy.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/udp_manager.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/goremote/udp_session.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/decoder.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/encoder.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler_grpc.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/handler_ws.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/socks.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/vless/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/vless/strategy.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/tunnel/worker/strategy.go" beforeDir="false" afterPath="$PROJECT_DIR$/internal/tunnel/worker/strategy.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/buf.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/buffer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/io.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/multi_buffer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/reader.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_posix.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_reader.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_reader_wasm.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_unix.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/readv_windows.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/buf/writer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/bytespool/pool.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/common.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/errors/errors.generated.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/errors/errors.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/interfaces.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/address.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/address.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/cnc/connection.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/destination.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/destination.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/network.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/network.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/port.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/net/system.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/platform/platform.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/serial/string.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/serial/typed_message.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/serial/typed_message.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/session/context.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/session/session.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/common/signal/done/done.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/config.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/dialer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/config.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/config.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/dial.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/customSeviceName.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/encoding.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/hunkconn.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/multiconn.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/stream.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/encoding/stream_grpc.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/grpc/grpc.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/internet.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/memory_settings.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/config.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/config.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/reality/reality.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_darwin.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_freebsd.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_linux.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_other.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/sockopt_windows.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/system_dialer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/system_listener.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tcp_hub.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config_other.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/config_windows.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/tls/tls.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/config.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/config.p.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/connection.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/internal/xray_core/transport/internet/websocket/dialer.go" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/liuproxy.exe" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/local.exe" beforeDir="false" afterPath="$PROJECT_DIR$/local.exe" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/mobile/api.go" beforeDir="false" afterPath="$PROJECT_DIR$/mobile/api.go" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/FeatureList.md" beforeDir="false" afterPath="$PROJECT_DIR$/prompt/FeatureList.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/ProjectVision.md" beforeDir="false" afterPath="$PROJECT_DIR$/prompt/ProjectVision.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/Proposal.md" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/ROADMAP.md" beforeDir="false" afterPath="$PROJECT_DIR$/prompt/ROADMAP.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/project.md" beforeDir="false" afterPath="$PROJECT_DIR$/prompt/project.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/prompt/rules.md" beforeDir="false" afterPath="$PROJECT_DIR$/prompt/rules.md" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/build.bat" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/make_scripts.txt" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/make_scripts.txt" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/test/udp_client_manual.go" beforeDir="false" afterPath="$PROJECT_DIR$/test/udp_client_manual.go" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -25,7 +181,7 @@
       </list>
     </option>
   </component>
-  <component name="GOROOT" url="file://$PROJECT_DIR$/../../../../develop_tools/GoPath/pkg/mod/golang.org/toolchain@v0.0.1-go1.25.1.windows-amd64" />
+  <component name="GOROOT" url="file://$PROJECT_DIR$/../../../../develop_tools/Go/go1.24.6" />
   <component name="Git.Settings">
     <option name="PUSH_AUTO_UPDATE" value="true" />
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
@@ -59,66 +215,67 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "ASKED_ADD_EXTERNAL_FILES": "true",
-    "ASKED_SHARE_PROJECT_CONFIGURATION_FILES": "true",
-    "DefaultGoTemplateProperty": "Go File",
-    "Go Build.Local.executor": "Run",
-    "Go Build.go build connect_worker.go.executor": "Run",
-    "Go Build.go build liuproxy_go/test.executor": "Run",
-    "Go Build.go build local.go.executor": "Run",
-    "Go Build.go build main-web-server.go.executor": "Run",
-    "Go Build.go build main.go (1).executor": "Run",
-    "Go Build.go build main.go (2).executor": "Run",
-    "Go Build.go build main.go (3).executor": "Run",
-    "Go Build.go build main.go (4).executor": "Run",
-    "Go Build.go build main.go-local.executor": "Run",
-    "Go Build.go build main.go.executor": "Run",
-    "Go Build.go build main/local.executor": "Run",
-    "Go Build.go build main/main.executor": "Run",
-    "Go Build.go build remote.go.executor": "Run",
-    "Go Build.go build simple_client.go.executor": "Run",
-    "Go Build.go build simple_server.go.executor": "Run",
-    "Go Build.go build t1.go.executor": "Run",
-    "Go Build.go build test_connect.go.executor": "Run",
-    "Go Build.go build udp_client.go.executor": "Run",
-    "Go Build.go build udp_client_manual.go.executor": "Run",
-    "Go Build.go build udp_echo_server.go.executor": "Run",
-    "Go Build.goremote main.executor": "Run",
-    "Go Build.liuproxy_go/test_connect.executor": "Run",
-    "Go Build.local.run.executor": "Run",
-    "Go Build.remote main.executor": "Run",
-    "Go Build.remote.executor": "Run",
-    "Go Build.remote.run.executor": "Run",
-    "Go Build.vless main.executor": "Run",
-    "Go Build.vless main1.executor": "Run",
-    "Go Build.vless main2.executor": "Run",
-    "Go Test.TestCompressDecompress in main/utils/data.executor": "Run",
-    "Go Test.TestEncryptDecrypt in main/utils/data.executor": "Run",
-    "Go Test.TestLocal in main.executor": "Run",
-    "Go Test.TestLocal in main/main (1).executor": "Run",
-    "Go Test.TestLocal in main/main (2).executor": "Run",
-    "Go Test.TestLocal in main/main.executor": "Run",
-    "Go Test.TestRemote in main/main (2).executor": "Debug",
-    "Go Test.TestRemote in main/main.executor": "Run",
-    "Go Test.TestUpCompressHeader in main/utils/data.executor": "Run",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.go.formatter.settings.were.checked": "true",
-    "RunOnceActivity.go.migrated.go.modules.settings": "true",
-    "RunOnceActivity.go.modules.automatic.dependencies.download": "true",
-    "RunOnceActivity.go.modules.go.list.on.any.changes.was.set": "true",
-    "git-widget-placeholder": "main",
-    "go.import.settings.migrated": "true",
-    "go.sdk.automatically.set": "true",
-    "last_opened_file_path": "D:/code/github/liuproxy/liuproxy_go",
-    "node.js.detected.package.eslint": "true",
-    "node.js.selected.package.eslint": "(autodetect)",
-    "nodejs_package_manager_path": "npm",
-    "run.code.analysis.last.selected.profile": "pProject Default",
-    "settings.editor.selected.configurable": "terminal"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;ASKED_ADD_EXTERNAL_FILES&quot;: &quot;true&quot;,
+    &quot;ASKED_SHARE_PROJECT_CONFIGURATION_FILES&quot;: &quot;true&quot;,
+    &quot;DefaultGoTemplateProperty&quot;: &quot;Go File&quot;,
+    &quot;Go Build.Local.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.Local_main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build connect_worker.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build liuproxy_go/test.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build local.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main-web-server.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go (1).executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go (2).executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go (3).executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go (4).executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go-local.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main/local.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build main/main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build remote.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build simple_client.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build simple_server.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build t1.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build test_connect.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build udp_client.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build udp_client_manual.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.go build udp_echo_server.go.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.goremote main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.liuproxy_go/test_connect.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.local.run.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.remote main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.remote.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.remote.run.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.vless main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.vless main1.executor&quot;: &quot;Run&quot;,
+    &quot;Go Build.vless main2.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestCompressDecompress in main/utils/data.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestEncryptDecrypt in main/utils/data.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestLocal in main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestLocal in main/main (1).executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestLocal in main/main (2).executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestLocal in main/main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestRemote in main/main (2).executor&quot;: &quot;Debug&quot;,
+    &quot;Go Test.TestRemote in main/main.executor&quot;: &quot;Run&quot;,
+    &quot;Go Test.TestUpCompressHeader in main/utils/data.executor&quot;: &quot;Run&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.go.formatter.settings.were.checked&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.go.migrated.go.modules.settings&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.go.modules.automatic.dependencies.download&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.go.modules.go.list.on.any.changes.was.set&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;,
+    &quot;go.import.settings.migrated&quot;: &quot;true&quot;,
+    &quot;go.sdk.automatically.set&quot;: &quot;true&quot;,
+    &quot;last_opened_file_path&quot;: &quot;D:/code/github/liuproxy/liuproxy_gateway&quot;,
+    &quot;node.js.detected.package.eslint&quot;: &quot;true&quot;,
+    &quot;node.js.selected.package.eslint&quot;: &quot;(autodetect)&quot;,
+    &quot;nodejs_package_manager_path&quot;: &quot;npm&quot;,
+    &quot;run.code.analysis.last.selected.profile&quot;: &quot;pProject Default&quot;,
+    &quot;settings.editor.selected.configurable&quot;: &quot;terminal&quot;
   }
-}]]></component>
+}</component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="D:\code\github\liuproxy\liuproxy_go\internal\xray_core\common\errors" />
@@ -135,66 +292,66 @@
       <recent name="D:\code\github\liuproxy\liuproxy_go\internal\tunnel\goremote" />
     </key>
   </component>
-  <component name="RunManager" selected="Go Build.Local">
-    <configuration name="Local" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true">
-      <module name="liuproxy_go" />
+  <component name="RunManager" selected="Go Build.Local_main">
+    <configuration name="Local_main" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true">
+      <module name="liuproxy_gateway" />
       <working_directory value="$PROJECT_DIR$" />
       <kind value="FILE" />
-      <package value="liuproxy_go" />
+      <package value="liuproxy_gateway" />
       <directory value="$PROJECT_DIR$" />
       <filePath value="$PROJECT_DIR$/cmd/local/main.go" />
       <method v="2" />
     </configuration>
-    <configuration name="go build main.go (2)" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true" nameIsGenerated="true">
-      <module name="liuproxy_go" />
-      <working_directory value="$PROJECT_DIR$" />
-      <kind value="FILE" />
-      <package value="liuproxy_go" />
-      <directory value="$PROJECT_DIR$" />
-      <filePath value="$PROJECT_DIR$/cmd/tester/worker/main.go" />
-      <method v="2" />
-    </configuration>
     <configuration name="go build main.go" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true" nameIsGenerated="true">
-      <module name="liuproxy_go" />
+      <module name="liuproxy_gateway" />
       <working_directory value="$PROJECT_DIR$" />
       <kind value="FILE" />
-      <package value="liuproxy_go" />
+      <package value="liuproxy_gateway" />
       <directory value="$PROJECT_DIR$" />
       <filePath value="$PROJECT_DIR$/cmd/tester/goremote/main.go" />
       <method v="2" />
     </configuration>
-    <configuration name="vless main1" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true">
-      <module name="liuproxy_go" />
+    <configuration name="go build udp_client_manual.go" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true" nameIsGenerated="true">
+      <module name="liuproxy_gateway" />
       <working_directory value="$PROJECT_DIR$" />
       <kind value="FILE" />
-      <package value="liuproxy_go" />
+      <package value="liuproxy_gateway" />
       <directory value="$PROJECT_DIR$" />
-      <filePath value="$PROJECT_DIR$/cmd/tester/vless/main.go" />
+      <filePath value="$PROJECT_DIR$/test/udp_client_manual.go" />
       <method v="2" />
     </configuration>
-    <configuration name="vless main2" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true">
-      <module name="liuproxy_go" />
+    <configuration name="go build udp_echo_server.go" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true" nameIsGenerated="true">
+      <module name="liuproxy_gateway" />
       <working_directory value="$PROJECT_DIR$" />
       <kind value="FILE" />
-      <package value="liuproxy_go" />
+      <package value="liuproxy_gateway" />
       <directory value="$PROJECT_DIR$" />
-      <filePath value="$PROJECT_DIR$/cmd/tester/vless2/main.go" />
+      <filePath value="$PROJECT_DIR$/test/udp_echo_server.go" />
+      <method v="2" />
+    </configuration>
+    <configuration name="remote" type="GoApplicationRunConfiguration" factoryName="Go Application" temporary="true">
+      <module name="liuproxy_gateway" />
+      <working_directory value="$PROJECT_DIR$" />
+      <kind value="FILE" />
+      <package value="liuproxy_gateway" />
+      <directory value="$PROJECT_DIR$" />
+      <filePath value="$PROJECT_DIR$/remote/cmd/main.go" />
       <method v="2" />
     </configuration>
     <list>
-      <item itemvalue="Go Build.vless main2" />
-      <item itemvalue="Go Build.go build main.go (2)" />
       <item itemvalue="Go Build.go build main.go" />
-      <item itemvalue="Go Build.vless main1" />
-      <item itemvalue="Go Build.Local" />
+      <item itemvalue="Go Build.go build udp_client_manual.go" />
+      <item itemvalue="Go Build.go build udp_echo_server.go" />
+      <item itemvalue="Go Build.remote" />
+      <item itemvalue="Go Build.Local_main" />
     </list>
     <recent_temporary>
       <list>
-        <item itemvalue="Go Build.Local" />
-        <item itemvalue="Go Build.vless main2" />
-        <item itemvalue="Go Build.vless main1" />
-        <item itemvalue="Go Build.go build main.go (2)" />
+        <item itemvalue="Go Build.Local_main" />
+        <item itemvalue="Go Build.remote" />
         <item itemvalue="Go Build.go build main.go" />
+        <item itemvalue="Go Build.go build udp_client_manual.go" />
+        <item itemvalue="Go Build.go build udp_echo_server.go" />
       </list>
     </recent_temporary>
   </component>

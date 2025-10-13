@@ -26,22 +26,23 @@ func HandleWSConnection(
 	clientConn net.Conn,
 	reader *bufio.Reader,
 	profile *types.ServerProfile,
+	stateManager types.StateManager,
 ) {
 	defer clientConn.Close()
 
 	l := log.Ctx(ctx)
-	l.Debug().Msg("VLESS-NATIVE-WS: New connection received, starting SOCKS5 handshake...")
+	//l.Debug().Msg("VLESS-NATIVE-WS: New connection received, starting SOCKS5 handshake...")
 
 	cmd, targetAddr, err := HandshakeSocks5AndGetResponse(clientConn, reader)
 	if err != nil {
-		l.Debug().Err(err).Msg("VLESS-NATIVE-WS: SOCKS5 handshake failed")
+		//l.Debug().Err(err).Msg("VLESS-NATIVE-WS: SOCKS5 handshake failed")
 		return
 	}
 	if cmd != 1 {
-		l.Debug().Int("command", int(cmd)).Msg("VLESS-NATIVE-WS: Received non-CONNECT command, closing.")
+		//l.Debug().Int("command", int(cmd)).Msg("VLESS-NATIVE-WS: Received non-CONNECT command, closing.")
 		return
 	}
-	l.Debug().Str("target", targetAddr).Msg("VLESS-NATIVE-WS: SOCKS5 handshake successful.")
+	//l.Debug().Str("target", targetAddr).Msg("VLESS-NATIVE-WS: SOCKS5 handshake successful.")
 
 	host, portStr, _ := net.SplitHostPort(targetAddr)
 	port, _ := strconv.Atoi(portStr)
@@ -50,11 +51,15 @@ func HandleWSConnection(
 	remoteConn, err := DialVlessWS(context.Background(), profile)
 	if err != nil {
 		l.Error().Err(err).Str("remote", profile.Address).Msg("VLESS-NATIVE-WS: failed to dial remote")
+		// 【新增】调用 StateManager 将服务器状态设置为 Down
+		if stateManager != nil {
+			stateManager.SetServerStatusDown(profile.ID, err.Error())
+		}
 		_, _ = clientConn.Write([]byte{0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}
 	defer remoteConn.Close()
-	l.Debug().Msg("VLESS-NATIVE-WS: Successfully connected to remote for this request.")
+	//l.Debug().Msg("VLESS-NATIVE-WS: Successfully connected to remote for this request.")
 
 	headerBuf := new(bytes.Buffer)
 	// Temporarily use xraynet types for header encoding
@@ -62,9 +67,9 @@ func HandleWSConnection(
 		l.Error().Err(err).Msg("VLESS-NATIVE-WS: failed to encode request header")
 		return
 	}
-	l.Debug().Hex("vless_header", headerBuf.Bytes()).Msg("VLESS-NATIVE-WS: Generated VLESS Header")
+	//l.Debug().Hex("vless_header", headerBuf.Bytes()).Msg("VLESS-NATIVE-WS: Generated VLESS Header")
 
-	l.Debug().Msg("VLESS-NATIVE-WS: Starting data piping.")
+	//l.Debug().Msg("VLESS-NATIVE-WS: Starting data piping.")
 	var wg sync.WaitGroup
 	wg.Add(2)
 
@@ -82,9 +87,9 @@ func HandleWSConnection(
 			return
 		}
 
-		bytesCopied, copyErr := io.Copy(remoteConn, clientConn)
-		totalBytes := int64(len(finalPayload)) + bytesCopied
-		l.Debug().Int64("bytes", totalBytes).Err(copyErr).Msg("VLESS-NATIVE-WS: [UPLINK] Piping finished.")
+		_, _ = io.Copy(remoteConn, clientConn)
+		//totalBytes := int64(len(finalPayload)) + bytesCopied
+		//l.Debug().Int64("bytes", totalBytes).Err(copyErr).Msg("VLESS-NATIVE-WS: [UPLINK] Piping finished.")
 		CloseWriter(remoteConn)
 	}()
 
@@ -96,15 +101,15 @@ func HandleWSConnection(
 			CloseWriter(clientConn)
 			return
 		}
-		l.Debug().Msg("VLESS-NATIVE-WS: [DOWNLINK] VLESS response header decoded successfully.")
+		//l.Debug().Msg("VLESS-NATIVE-WS: [DOWNLINK] VLESS response header decoded successfully.")
 
-		bytes, err := io.Copy(clientConn, remoteConn)
-		l.Debug().Int64("bytes", bytes).Err(err).Msg("VLESS-NATIVE-WS: [DOWNLINK] Piping remote to client finished.")
+		_, _ = io.Copy(clientConn, remoteConn)
+		//l.Debug().Int64("bytes", bytes).Err(err).Msg("VLESS-NATIVE-WS: [DOWNLINK] Piping remote to client finished.")
 		CloseWriter(clientConn)
 	}()
 
 	wg.Wait()
-	l.Debug().Msg("VLESS-NATIVE-WS: Connection handling finished.")
+	//l.Debug().Msg("VLESS-NATIVE-WS: Connection handling finished.")
 }
 
 // dialVlessWS 是 WebSocket 传输的专用拨号器。

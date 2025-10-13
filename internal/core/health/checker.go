@@ -8,18 +8,23 @@ import (
 )
 
 // Checker 负责对策略实例进行健康检查。
-type Checker struct{}
+type Checker struct {
+	isMobileMode bool
+}
 
 // New 创建一个新的 Checker 实例。
-func New() *Checker {
-	return &Checker{}
+func New(isMobile bool) *Checker {
+	return &Checker{
+		isMobileMode: isMobile,
+	}
 }
 
 // Check 对传入的策略实例 map 进行并发健康检查。
-// 它返回健康状态 map 和性能指标 map。
-func (c *Checker) Check(instancesToCheck map[string]types.TunnelStrategy) (map[string]types.HealthStatus, map[string]*types.Metrics) {
+// 它会根据 Checker 的模式（移动/PC）选择不同的检查方法。
+func (c *Checker) Check(instancesToCheck map[string]types.TunnelStrategy) (map[string]types.HealthStatus, map[string]*types.Metrics, map[string]string) {
 	healthStatus := make(map[string]types.HealthStatus)
 	metricsCache := make(map[string]*types.Metrics)
+	exitIPs := make(map[string]string)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 
@@ -28,43 +33,52 @@ func (c *Checker) Check(instancesToCheck map[string]types.TunnelStrategy) (map[s
 		go func(serverID string, st types.TunnelStrategy) {
 			defer wg.Done()
 
-			// 1. 先获取 metrics 对象，并设置默认延迟为 -1
 			metrics := st.GetMetrics()
-			metrics.Latency = -1
-
 			var currentHealth types.HealthStatus
+			var currentExitIP string
+			var latency int64
+			var err error
 
-			// 2. 检查策略实例是否已初始化并开始监听
-			listenerInfo := st.GetListenerInfo()
 			logFields := logger.Debug().Str("server_id", serverID).Str("strategy_type", st.GetType())
 
-			if listenerInfo == nil || listenerInfo.Port == 0 {
-				currentHealth = types.StatusDown
-				logFields.Msg("HealthCheck: Instance listener is down or nil.")
-			} else {
-				// 3. 调用策略自身的端到端健康检查方法，并测量延迟
+			if c.isMobileMode {
+				// 移动模式: 强制调用基础方法
+				logFields.Msg("HealthCheck: Mobile mode, using basic check.")
 				start := time.Now()
-				err := st.CheckHealth()
-				latency := time.Since(start)
-
-				if err == nil {
-					currentHealth = types.StatusUp
-					metrics.Latency = latency.Milliseconds()
-					logFields.Bool("success", true).Int64("latency_ms", metrics.Latency).Msg("HealthCheck: Check passed.")
+				err = st.CheckHealth()
+				latency = time.Since(start).Milliseconds()
+			} else {
+				// PC 模式: 优先尝试高级方法
+				if adv, ok := st.(types.AdvancedHealthChecker); ok {
+					logFields.Msg("HealthCheck: PC mode, using advanced check.")
+					latency, currentExitIP, err = adv.CheckHealthAdvanced()
 				} else {
-					currentHealth = types.StatusDown
-					logFields.Bool("success", false).Err(err).Msg("HealthCheck: Check failed.")
+					// 回退到基础方法
+					logFields.Msg("HealthCheck: PC mode, advanced not supported, using basic check (fallback).")
+					start := time.Now()
+					err = st.CheckHealth()
+					latency = time.Since(start).Milliseconds()
 				}
+			}
+
+			metrics.Latency = latency
+
+			if err == nil {
+				currentHealth = types.StatusUp
+				logFields.Bool("success", true).Int64("latency_ms", metrics.Latency).Str("exit_ip", currentExitIP).Msg("HealthCheck: Check passed.")
+			} else {
+				currentHealth = types.StatusDown
+				logFields.Bool("success", false).Err(err).Str("dial_error", err.Error()).Msg("HealthCheck: Check failed with specific error.")
 			}
 
 			mu.Lock()
 			healthStatus[serverID] = currentHealth
-			// 5. 存储更新后的 metrics 对象
 			metricsCache[serverID] = metrics
+			exitIPs[serverID] = currentExitIP
 			mu.Unlock()
 		}(id, strat)
 	}
 
 	wg.Wait()
-	return healthStatus, metricsCache
+	return healthStatus, metricsCache, exitIPs
 }

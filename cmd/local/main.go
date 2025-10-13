@@ -34,13 +34,13 @@ func main() {
 
 	// 2. 加载 servers.json 数据配置
 
-	profiles, err := config.LoadServers(serversPath)
+	_, err := config.LoadServers(serversPath)
 	if err != nil {
 		logger.Fatal().Err(err).Msgf("Failed to load servers file '%s'", serversPath)
 	}
 
 	// 3. 创建并运行服务器
-	appServer := app.New(cfg, iniPath, serversPath, profiles)
+	appServer := app.NewForPC(cfg, iniPath, serversPath)
 	appServer.Run()
 
 }

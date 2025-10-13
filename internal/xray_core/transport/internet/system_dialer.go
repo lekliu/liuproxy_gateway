@@ -44,7 +44,7 @@ func hasBindAddr(sockopt *SocketConfig) bool {
 }
 
 func (d *DefaultSystemDialer) Dial(ctx context.Context, src net.Address, dest net.Destination, sockopt *SocketConfig) (net.Conn, error) {
-	logger.Debug().Msg("dialing to " + dest.String())
+	//logger.Debug().Msg("dialing to " + dest.String())
 
 	goStdKeepAlive := time.Duration(0)
 	if sockopt != nil && (sockopt.TcpKeepAliveInterval != 0 || sockopt.TcpKeepAliveIdle != 0) {

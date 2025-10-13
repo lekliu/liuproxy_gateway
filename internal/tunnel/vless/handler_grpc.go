@@ -26,6 +26,7 @@ func HandleGRPCConnection(
 	clientConn net.Conn,
 	reader *bufio.Reader,
 	profile *types.ServerProfile,
+	stateManager types.StateManager,
 ) {
 	defer clientConn.Close()
 
@@ -50,9 +51,10 @@ func HandleGRPCConnection(
 	remoteConn, err := DialVlessGRPC(context.Background(), profile)
 	if err != nil {
 		l.Error().Err(err).Str("remote", profile.Address).Msg("VLESS-NATIVE-GRPC: failed to dial remote")
-		// 远程连接失败时，不再静默关闭，而是尝试给客户端一个SOCKS5错误响应
-		// 虽然此时SOCKS5握手已经“成功”，但这比让客户端超时要好
-		// 0x04 = Host unreachable
+		// 【新增】调用 StateManager 将服务器状态设置为 Down
+		if stateManager != nil {
+			stateManager.SetServerStatusDown(profile.ID, err.Error())
+		}
 		_, _ = clientConn.Write([]byte{0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 		return
 	}

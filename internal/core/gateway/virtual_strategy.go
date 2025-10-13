@@ -53,8 +53,12 @@ func (s *DirectStrategy) Handle(inboundConn net.Conn, initialReader *bufio.Reade
 
 	go func() {
 		defer wg.Done()
-		// 从 initialReader (包含了预读数据) 拷贝到目标连接
-		io.Copy(outboundConn, initialReader)
+		// 如果 initialReader 为 nil (例如在透明代理模式下)，则直接使用 inboundConn。
+		var reader io.Reader = inboundConn
+
+		// 从正确的 reader 拷贝到目标连接
+		io.Copy(outboundConn, reader)
+
 		if tcpConn, ok := outboundConn.(*net.TCPConn); ok {
 			tcpConn.CloseWrite()
 		}
@@ -62,7 +66,7 @@ func (s *DirectStrategy) Handle(inboundConn net.Conn, initialReader *bufio.Reade
 
 	go func() {
 		defer wg.Done()
-		// 从目标连接拷贝回客户端连接
+		// 从目标连接拷贝回客户端连接 (这部分逻辑是正确的)
 		io.Copy(inboundConn, outboundConn)
 		if tcpConn, ok := inboundConn.(*net.TCPConn); ok {
 			tcpConn.CloseWrite()

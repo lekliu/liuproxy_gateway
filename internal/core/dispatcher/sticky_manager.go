@@ -4,7 +4,6 @@ import (
 	"github.com/rs/zerolog/log"
 	"liuproxy_gateway/internal/shared/settings"
 	"liuproxy_gateway/internal/shared/types"
-	"net"
 	"regexp"
 	"strings"
 	"sync"
@@ -17,10 +16,16 @@ type StickyRecord struct {
 	Expiry   time.Time // 此记录的过期时间戳
 }
 
+// ClientActivityRecord 存储一个客户端IP的最后活动时间。
+type ClientActivityRecord struct {
+	LastSeen time.Time
+}
+
 // StickyManager 负责管理 (源IP, 目标主机) -> 后端 的粘性映射。
 type StickyManager struct {
 	mu           sync.RWMutex
-	cache        sync.Map // key (string) -> *StickyRecord
+	sessionCache sync.Map // key (string "ip:host") -> *StickyRecord
+	clientCache  sync.Map // key (string "ip") -> *ClientActivityRecord
 	ttl          time.Duration
 	mode         string
 	ruleMatchers []func(string) bool // 存储已编译的规则匹配函数
@@ -63,6 +68,15 @@ func NewStickyManager(cfg *settings.GatewaySettings) *StickyManager {
 	}
 }
 
+// RecordClientActivity 记录一个客户端IP的活动。
+func (sm *StickyManager) RecordClientActivity(clientIP string) {
+	if sm.ttl <= 0 { // 如果TTL为0，则不记录任何内容
+		return
+	}
+	record := &ClientActivityRecord{LastSeen: time.Now()}
+	sm.clientCache.Store(clientIP, record)
+}
+
 // ShouldApply 根据当前模式和目标主机，决定是否应用粘性会话。
 func (sm *StickyManager) ShouldApply(targetHost string) bool {
 	if sm.ttl <= 0 {
@@ -94,7 +108,7 @@ func (sm *StickyManager) Get(key string, serverStates map[string]*types.ServerSt
 		return nil
 	}
 
-	value, ok := sm.cache.Load(key)
+	value, ok := sm.sessionCache.Load(key)
 	if !ok {
 		return nil
 	}
@@ -103,7 +117,7 @@ func (sm *StickyManager) Get(key string, serverStates map[string]*types.ServerSt
 
 	// 检查过期
 	if time.Now().After(record.Expiry) {
-		sm.cache.Delete(key)
+		sm.sessionCache.Delete(key)
 		return nil
 	}
 
@@ -118,7 +132,7 @@ func (sm *StickyManager) Get(key string, serverStates map[string]*types.ServerSt
 	isValid := exists && state.Profile.Active && state.Health == types.StatusUp
 
 	if !isValid {
-		sm.cache.Delete(key)
+		sm.sessionCache.Delete(key)
 		return nil
 	}
 
@@ -140,7 +154,7 @@ func (sm *StickyManager) Set(key string, serverID string) {
 		ServerID: serverID,
 		Expiry:   time.Now().Add(sm.ttl),
 	}
-	sm.cache.Store(key, record)
+	sm.sessionCache.Store(key, record)
 }
 
 // Start 启动后台清理goroutine。
@@ -182,10 +196,20 @@ func (sm *StickyManager) Stop() {
 // cleanup 遍历缓存并移除所有过期的记录。
 func (sm *StickyManager) cleanup() {
 	now := time.Now()
-	sm.cache.Range(func(key, value interface{}) bool {
+	sm.sessionCache.Range(func(key, value interface{}) bool {
 		record := value.(*StickyRecord)
 		if now.After(record.Expiry) {
-			sm.cache.Delete(key)
+			sm.sessionCache.Delete(key)
+		}
+		return true
+	})
+
+	// 清理客户端IP缓存
+	clientExpiry := now.Add(-sm.ttl) // 使用与粘性会话相同的TTL
+	sm.clientCache.Range(func(key, value interface{}) bool {
+		record := value.(*ClientActivityRecord)
+		if record.LastSeen.Before(clientExpiry) {
+			sm.clientCache.Delete(key)
 		}
 		return true
 	})
@@ -194,11 +218,8 @@ func (sm *StickyManager) cleanup() {
 // GetAllClientIPs 遍历缓存并返回一个唯一的客户端IP地址列表。
 func (sm *StickyManager) GetAllClientIPs() []string {
 	ipSet := make(map[string]struct{})
-	sm.cache.Range(func(key, value interface{}) bool {
-		// key is in "ip:host" format
-		if ip, _, err := net.SplitHostPort(key.(string)); err == nil {
-			ipSet[ip] = struct{}{}
-		}
+	sm.clientCache.Range(func(key, value interface{}) bool {
+		ipSet[key.(string)] = struct{}{}
 		return true
 	})
 

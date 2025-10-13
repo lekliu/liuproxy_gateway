@@ -16,6 +16,7 @@ func HandleConnection(
 	clientConn net.Conn,
 	reader *bufio.Reader,
 	profile *types.ServerProfile,
+	stateManager types.StateManager,
 ) {
 	network := profile.Network
 	if network == "" {
@@ -24,9 +25,9 @@ func HandleConnection(
 
 	switch network {
 	case "grpc":
-		HandleGRPCConnection(ctx, clientConn, reader, profile)
+		HandleGRPCConnection(ctx, clientConn, reader, profile, stateManager)
 	case "ws":
-		HandleWSConnection(ctx, clientConn, reader, profile)
+		HandleWSConnection(ctx, clientConn, reader, profile, stateManager)
 	default:
 		log.Ctx(ctx).Error().Str("network", network).Msg("Unsupported network type for VLESS native strategy")
 		clientConn.Close()

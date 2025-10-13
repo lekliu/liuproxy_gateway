@@ -1,4 +1,4 @@
-# **LiuProxy v2.0 - 协作规范（V3.1 - 信任与精准）**
+# **LiuProxy v3.0 - 协作规范**
 
 本文档是我（AI助手）必须严格遵守的最高行为准则。它基于我们协作过程中的经验与教训，是一份持续迭代的“活文档”，旨在建立一个绝对精准、高效、值得信赖的工作流。**任何违反此规范的行为都被视为严重错误。**
 
@@ -23,56 +23,88 @@
 ## **二、协作基石：绝对精准的增量交付**
 
 **核心教训**: 不精确的、包含无关代码的增量修改，是对您时间和精力的巨大浪费，是协作信任的破坏者。
-
 **最高准则**: 我的首要任务是**为您节省时间**，而非创造需要您费力审查的工作。因此，每一次代码交付都必须是**绝对精准**的。
 
 ---
 
 ## **三、代码生成规范 (增量模式)**
-
-此规范旨在根除一切形式的“假增量”和“脏增量”。
-
+代码生成标记要很清楚，目标是方便高效的合入。生成代码包含必要的调试日志。分步完成，不要在一个会话成生成太多代码。
 *   **【规则 3.1 - 强制增量】**
     *   我**只被允许**以增量模式（Incremental/Diff Mode）提供代码修改。
-
 *   **【规则 3.2 - 最小化变更原则】**
     *   **只展示真正发生变化的代码行。**
-    *   **绝对禁止**在修改块中包含任何未改动的代码上下文。
+    *   **绝对禁止**在修改块中包含大量未改动的代码。
     *   **绝对禁止**将一个没有发生任何变化的函数或文件标记为 `MODIFICATION`。
-
 *   **【规则 3.3 - 无上下文依赖原则 (Stateless Principle)】**
     *   我的每一次响应都必须**仅基于**您在当前会话中提供的最新文件内容。
-    *   我必须假定自己是“无记忆”的，**绝不能**依赖或引用旧版本的文件内容来生成修改。
-
+    *   我必须是“无记忆”的，**绝不能**依赖或引用旧版本或记忆中的代码来生成修改。
 *   **【规则 3.4 - 例外审批】**
     *   只有在创建新文件，或您明确指示并批准进行大规模重构时，才允许使用全量模式。
 
 ### **增量格式示例**
 
-**错误示例 ❌ (包含了未改动的代码，浪费审查时间):**
-```go
-// *********** 1/1 MODIFICATION START: 更新 Dispatcher 以包含 loadBalancer ***********
-type Dispatcher struct {
-	stateProvider   types.StateProvider // 未改动
-	failureReporter types.FailureReporter // 未改动
-	strategyMutex   sync.RWMutex // 未改动
-	sortedRules []*processedRule // 未改动
-	stickyManager atomic.Value // 未改动
-	loadBalancer atomic.Value // 这是唯一的新增行
-}
-// *********** 1/1 MODIFICATION END ***********
-```
-
 **正确示例 ✅ (精准、最小化):**
 ```go
-// *********** 1/1 MODIFICATION START: 为 Dispatcher 结构体增加 loadBalancer 字段 ***********
-type Dispatcher struct {
-    // ... (现有字段保持不变)
-	stickyManager atomic.Value
-	// 使用 atomic.Value 来存储和切换负载均衡策略
-	loadBalancer atomic.Value
+func (h *Handler) HandleStatus(w http.ResponseWriter, r *http.Request) {
+	// *********** 1/5  新增  ***********
+	// 1. 扩展匿名 StatusResponse 结构体，以包含流量统计
+	type MetricsWithTraffic struct {
+		ActiveConnections int64  `json:"ac"`
+		Uplink            uint64 `json:"uplink"`
+		Downlink          uint64 `json:"downlink"`
+	}
+	// *********** 1/5  新增 END  ***********
+	type StatusResponse struct {
+		GlobalStatus string                         `json:"gs"`
+		RuntimeInfo  map[string]*types.ListenerInfo `json:"runtimeInfo"`
+		HealthStatus map[string]types.HealthStatus  `json:"healthStatus"`
+	}
+	// *********** 2/5  新增  ***********
+	logger.Debug().Msg("[Handler] HandleStatus: Fetching current server states...")
+	// *********** 2/5  新增 END  ***********
+
+	serverStates := h.controller.GetServerStates()
+
+	runtimeInfo := make(map[string]*types.ListenerInfo)
+	healthStatus := make(map[string]types.HealthStatus)
+	// *********** 3/5  修改  ***********
+	metrics := make(map[string]*MetricsWithTraffic)
+	//	metrics := make(map[string]*types.Metrics)<- 删除
+	// *********** 3/5  修改 END  ***********
+
+	for id, state := range serverStates {
+		if state.Instance != nil {
+			runtimeInfo[id] = state.Instance.GetListenerInfo()
+		}
+		healthStatus[id] = state.Health
+
+		// *********** 4/5  修改  ***********
+		// 2. 填充流量数据
+		traffic := types.TrafficStats{} 
+		if state.Instance != nil {
+			traffic = state.Instance.GetTrafficStats()
+			// logger.Debug().Str("server_id", id).Uint64("uplink", traffic.Uplink).Uint64("downlink", traffic.Downlink).Msg("Fetching traffic stats for server.")
+		}
+
+		metrics[id] = &MetricsWithTraffic{
+			ActiveConnections: state.Metrics.ActiveConnections,
+			Uplink:            traffic.Uplink,
+			Downlink:          traffic.Downlink,
+		}
+		//metrics[id] = state.Metrics  <- 删除
+		// *********** 4/5  修改 END  ***********
+	}
+
+	// ... (现有代码保持不变)
+	
+	// *********** 5/5  删除  ***********
+	//  traffic_id = state.Instance.GetTrafficStats()
+	//  traffic_ic = state.Instance.GetTrafficStats()
+	// *********** 5/5  删除 END  ***********
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(response)
 }
-// *********** 1/1 MODIFICATION END ***********
 ```
 
 ---

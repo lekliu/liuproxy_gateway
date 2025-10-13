@@ -15,10 +15,12 @@ import (
 	"sync/atomic"
 )
 
+const maxRecentTargets = 20 // 定义历史记录的最大数量
+
 // RouteInfo 存储了路由决策所需的目标信息。
 type RouteInfo struct {
-	ServerID   string
-	TargetAddr string // "127.0.0.1:port" or "DIRECT" / "REJECT"
+	ServerID string
+	Strategy types.TunnelStrategy // <-- 持有 TunnelStrategy 实例
 }
 
 // processedRule 将解析后的路由信息与原始规则绑定，并用于排序。
@@ -92,9 +94,8 @@ func (b *RoundRobinBalancer) Select(serverStates map[string]*types.ServerState) 
 // Dispatcher 实现了 types.Dispatcher 接口，是路由和负载均衡的核心。
 // 它现在也实现了 settings.ConfigurableModule 接口，使其配置可以被热重载。
 type Dispatcher struct {
-	stateProvider   types.StateProvider
-	failureReporter types.FailureReporter
-	strategyMutex   sync.RWMutex
+	stateProvider types.StateProvider
+	strategyMutex sync.RWMutex
 
 	// 使用一个单一的、预排序的规则列表
 	sortedRules []*processedRule
@@ -103,18 +104,20 @@ type Dispatcher struct {
 	stickyManager atomic.Value
 	// 使用 atomic.Value 来存储和切换负载均衡策略
 	loadBalancer atomic.Value
+
+	recentTargetsMutex sync.Mutex
+	recentTargets      []string // 用于存储最近的目标地址
 }
 
 // New 创建一个新的 Dispatcher 实例。
 func New(
 	initialGatewaySettings *settings.GatewaySettings,
 	stateProvider types.StateProvider,
-	failureReporter types.FailureReporter,
 ) *Dispatcher {
 	d := &Dispatcher{
-		stateProvider:   stateProvider,
-		failureReporter: failureReporter,
-		sortedRules:     make([]*processedRule, 0),
+		stateProvider: stateProvider,
+		sortedRules:   make([]*processedRule, 0),
+		recentTargets: make([]string, 0, maxRecentTargets),
 	}
 
 	// 基于初始配置创建第一个 StickyManager
@@ -165,7 +168,7 @@ func (d *Dispatcher) OnSettingsUpdate(moduleKey string, newSettings interface{})
 
 		// 原子地替换掉旧的实例
 		d.stickyManager.Store(newStickyManager)
-		log.Info().Msg("Dispatcher: Sticky session settings have been reloaded.")
+		//log.Info().Msg("Dispatcher: Sticky session settings have been reloaded.")
 
 		// 更新负载均衡策略
 		d.updateLoadBalancer(cfg.LoadBalancerStrategy)
@@ -191,13 +194,16 @@ func (d *Dispatcher) Stop() {
 }
 
 // Dispatch 是路由决策的核心入口。
-func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target string) (string, string, error) {
+func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target string) (types.TunnelStrategy, string, error) {
+	d.recordTarget(target)
 	clientIPStr, _, _ := net.SplitHostPort(source.String())
 	targetHost, _, _ := net.SplitHostPort(target)
 	clientIP, err := netip.ParseAddr(clientIPStr)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid source IP: %s", clientIPStr)
+		return nil, "", fmt.Errorf("invalid source IP: %s", clientIPStr)
 	}
+
+	d.getStickyManager().RecordClientActivity(clientIPStr)
 
 	// 从 stateProvider 实时获取当前状态
 	serverStates := d.stateProvider.GetServerStates()
@@ -277,19 +283,19 @@ func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target strin
 				Int("priority", rule.Priority).
 				Str("type", rule.Type).
 				Str("value", matchedValue).
-				Str("target", route.TargetAddr).
+				Str("target", rule.Target).
 				Msg("Dispatcher: Matched routing rule.")
 
-			// 处理虚拟策略或返回后端地址
-			if route.TargetAddr == "DIRECT" || route.TargetAddr == "REJECT" {
-				return route.TargetAddr, route.ServerID, nil
+			// 对于 DIRECT/REJECT, Strategy 为 nil
+			if route.Strategy == nil {
+				return nil, route.ServerID, nil
 			}
 
 			if serverState, ok := serverStates[route.ServerID]; !ok || !serverState.Profile.Active || serverState.Health != types.StatusUp {
 				log.Ctx(ctx).Warn().Str("target_id", route.ServerID).Msg("Dispatcher: Matched rule's backend is not active or healthy. Continuing search...")
-				continue // 后端不健康，继续匹配下一条规则
+				continue
 			}
-			return route.TargetAddr, route.ServerID, nil
+			return route.Strategy, route.ServerID, nil
 		}
 	}
 
@@ -300,16 +306,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target strin
 		if record := sm.Get(stickyKey, serverStates); record != nil {
 			if serverState, ok := serverStates[record.ServerID]; ok && serverState.Instance != nil {
 				// The instance listener info is now inside the ServerState
-				listenerInfo := serverState.Instance.GetListenerInfo()
-				backendAddr := fmt.Sprintf("%s:%d", listenerInfo.Address, listenerInfo.Port)
 				log.Ctx(ctx).Debug().
 					Str("client_ip", clientIPStr).
 					Str("target_host", targetHost).
 					Str("matched_by", "Sticky Session").
-					Str("decision", backendAddr).
 					Str("server_id", record.ServerID).
 					Msg("Dispatcher: Sticky route dispatched using live port.")
-				return backendAddr, record.ServerID, nil
+				return serverState.Instance, record.ServerID, nil
 			}
 			log.Ctx(ctx).Debug().
 				Str("server_id", record.ServerID).
@@ -318,10 +321,10 @@ func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target strin
 	}
 
 	// 2. 执行负载均衡
-	chosenAddr, chosenServerID, err := d.GetBackendForLoadBalancing(serverStates)
+	chosenStrategy, chosenServerID, err := d.GetBackendForLoadBalancing(serverStates)
 	if err != nil {
 		log.Ctx(ctx).Warn().Err(err).Msg("Dispatcher: Load Balancer found no healthy backends.")
-		return "", "", fmt.Errorf("no route matched for target '%s' and no healthy backends available", target)
+		return nil, "", fmt.Errorf("no route matched for target '%s' and no healthy backends available", target)
 	}
 
 	// 3. 如果需要，将新选择的后端存入粘性缓存
@@ -334,9 +337,63 @@ func (d *Dispatcher) Dispatch(ctx context.Context, source net.Addr, target strin
 		Str("client_ip", clientIPStr).
 		Str("target_host", targetHost).
 		Str("matched_by", "Load Balancer").
-		Str("decision", chosenAddr).
 		Msg("Dispatcher: Load balanced route dispatched.")
-	return chosenAddr, chosenServerID, nil
+	return chosenStrategy, chosenServerID, nil
+}
+
+func (d *Dispatcher) recordTarget(target string) {
+	d.recentTargetsMutex.Lock()
+	defer d.recentTargetsMutex.Unlock()
+
+	// 检查目标是否已存在，如果存在则不重复添加
+	for _, t := range d.recentTargets {
+		if t == target {
+			return
+		}
+	}
+
+	// 如果列表已满，移除最旧的条目
+	if len(d.recentTargets) >= maxRecentTargets {
+		d.recentTargets = d.recentTargets[1:]
+	}
+
+	// 添加新条目到末尾
+	d.recentTargets = append(d.recentTargets, target)
+}
+
+// --- GetRecentTargets ---
+func (d *Dispatcher) GetRecentTargets(rules []*settings.Rule) []string {
+	d.recentTargetsMutex.Lock()
+	// Create a copy of recent targets to work with, to minimize lock time
+	targetsCopy := make([]string, len(d.recentTargets))
+	copy(targetsCopy, d.recentTargets)
+	d.recentTargetsMutex.Unlock()
+
+	configuredValues := make(map[string]struct{})
+	for _, rule := range rules {
+		for _, val := range rule.Value {
+			configuredValues[val] = struct{}{}
+		}
+	}
+
+	uniqueTargets := make(map[string]struct{})
+	for _, target := range targetsCopy {
+		host, _, err := net.SplitHostPort(target)
+		if err != nil {
+			host = target // Assume it's already a host
+		}
+
+		// Filter if the host is already in a rule
+		if _, exists := configuredValues[host]; !exists {
+			uniqueTargets[host] = struct{}{}
+		}
+	}
+
+	result := make([]string, 0, len(uniqueTargets))
+	for target := range uniqueTargets {
+		result = append(result, target)
+	}
+	return result
 }
 
 // updateRoutingTables 根据最新的路由配置和服务器状态，重建内部路由表。
@@ -353,7 +410,7 @@ func (d *Dispatcher) updateRoutingTables(cfg *settings.RoutingSettings) {
 		routeInfo := &RouteInfo{}
 		if rule.Target == "DIRECT" || rule.Target == "REJECT" {
 			routeInfo.ServerID = rule.Target
-			routeInfo.TargetAddr = rule.Target
+			routeInfo.Strategy = nil // Strategy 为 nil
 		} else {
 			var targetState *types.ServerState
 			for _, state := range serverStates {
@@ -370,14 +427,9 @@ func (d *Dispatcher) updateRoutingTables(cfg *settings.RoutingSettings) {
 
 			// A static route target must be active and healthy to be included
 			if targetState.Profile.Active && targetState.Health == types.StatusUp && targetState.Instance != nil {
-				li := targetState.Instance.GetListenerInfo()
-				if li != nil {
-					routeInfo.ServerID = targetState.Profile.ID
-					routeInfo.TargetAddr = fmt.Sprintf("%s:%d", li.Address, li.Port)
-				} else {
-					log.Warn().Str("target_remarks", rule.Target).Msg("Routing rule target is active but has no listener info, skipping rule.")
-					continue
-				}
+				routeInfo.ServerID = targetState.Profile.ID
+				routeInfo.Strategy = targetState.Instance // 存储实例引用
+
 			} else {
 				log.Warn().Str("target_remarks", rule.Target).Msg("Routing rule target is not active or not healthy, skipping rule.")
 				continue
@@ -406,9 +458,7 @@ func (d *Dispatcher) ReportFailure(serverID string) {
 	if serverID == "DIRECT" || serverID == "REJECT" {
 		return
 	}
-	if d.failureReporter != nil {
-		d.failureReporter.ReportFailure(serverID)
-	}
+
 }
 
 // ReportSuccess 现在使用内部的 failureReporter 字段。
@@ -416,28 +466,23 @@ func (d *Dispatcher) ReportSuccess(serverID string) {
 	if serverID == "DIRECT" || serverID == "REJECT" {
 		return
 	}
-	if d.failureReporter != nil {
-		d.failureReporter.ReportSuccess(serverID)
-	}
 }
 
 // GetBackendForLoadBalancing 从健康的激活策略池中选择一个后端。
-func (d *Dispatcher) GetBackendForLoadBalancing(serverStates map[string]*types.ServerState) (string, string, error) {
+func (d *Dispatcher) GetBackendForLoadBalancing(serverStates map[string]*types.ServerState) (types.TunnelStrategy, string, error) {
 	// 修正: 直接将 atomic.Value 的值断言为接口类型 `LoadBalancer`
 	// 而不是错误的 `*LoadBalancer` (指向接口的指针)
 	lb := d.loadBalancer.Load().(LoadBalancer)
 	chosenServer, err := lb.Select(serverStates)
 	if err != nil {
-		return "", "", err
+		return nil, "", err
 	}
 
 	if chosenServer.Instance == nil {
-		return "", "", fmt.Errorf("load balancer selected an inactive server instance for ID %s", chosenServer.Profile.ID)
+		return nil, "", fmt.Errorf("load balancer selected an inactive server instance for ID %s", chosenServer.Profile.ID)
 	}
 
-	li := chosenServer.Instance.GetListenerInfo()
-	chosenAddr := fmt.Sprintf("%s:%d", li.Address, li.Port)
-	return chosenAddr, chosenServer.Profile.ID, nil
+	return chosenServer.Instance, chosenServer.Profile.ID, nil
 }
 
 // GetRecentClientIPs 从粘性会话管理器中获取最近活跃的客户端IP列表。

@@ -44,6 +44,11 @@ func Init(cfg types.LogConf) error {
 	return nil
 }
 
+// 这对于在日志中区分不同模块或组件的输出非常有用。
+func WithComponent(name string) zerolog.Logger {
+	return log.Logger.With().Str("component", name).Logger()
+}
+
 // Event is a wrapper for a zerolog event.
 type Event struct {
 	*zerolog.Event

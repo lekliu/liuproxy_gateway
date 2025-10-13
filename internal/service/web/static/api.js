@@ -1,5 +1,3 @@
-// This module handles all API interactions with the backend.
-
 import { updateServersCache, addLogMessage, mergeRuntimeData } from './state.js';
 import { renderServers, renderLogPanel, updateStatusMessage } from './ui.js';
 
@@ -82,6 +80,32 @@ export async function saveSettings(moduleKey, settingsData) {
         const errorText = await response.text();
         throw new Error(`Failed to save settings: ${errorText}`);
     }
+}
+/**
+ * Tells the backend to apply all staged configuration changes.
+ */
+export async function applyChanges() {
+    const response = await fetch(`/api/apply_changes`, {
+        method: 'POST',
+    });
+
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Failed to apply changes: ${errorText}`);
+    }
+}
+
+/**
+ * Fetches the list of recently accessed targets from the backend.
+ * @returns {Promise<string[]>} A list of target addresses (e.g., "domain:port").
+ */
+export async function fetchRecentTargets() {
+    const response = await fetch('/api/recent_targets');
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Failed to fetch recent targets: ${errorText}`);
+    }
+    return response.json();
 }
 
 /**

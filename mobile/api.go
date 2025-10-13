@@ -3,108 +3,169 @@ package mobile
 import (
 	"encoding/json"
 	"fmt"
+	"gopkg.in/ini.v1"
 	"liuproxy_gateway/internal/shared/logger"
-	"liuproxy_gateway/internal/tunnel"
+	"runtime/debug"
 	"sync"
 
+	"liuproxy_gateway/internal/app"
 	"liuproxy_gateway/internal/shared/types"
 )
 
 var (
-	// 全局变量，用于持有当前为移动端运行的唯一策略实例
-	activeStrategy types.TunnelStrategy
-	instanceMutex  sync.Mutex
+	// 全局变量，用于持有当前为移动端运行的唯一 AppServer 实例
+	activeAppServer *app.AppServer
+	instanceMutex   sync.Mutex
 )
 
-// StartVPN 启动 Go 核心的 local 代理逻辑。
-// 它接收一个服务器配置的JSON字符串，动态创建一个SOCKS5/HTTP统一监听器，并返回其监听的端口号。
-func StartVPN(profileJSON string) (int, error) {
+// --- StatsData 定义了从 Go 返回给移动端的数据结构 ---
+type StatsData struct {
+	ID                string `json:"id"`
+	ActiveConnections int64  `json:"activeConnections"`
+	Latency           int64  `json:"latency"`  // Latency in milliseconds
+	Uplink            uint64 `json:"uplink"`   // Total uplink bytes
+	Downlink          uint64 `json:"downlink"` // Total downlink bytes
+}
+
+// StartVPN is the main entry point for mobile clients.
+// It starts the Go core in-memory, without any file I/O for configuration.
+// iniContent: A string containing the content of a liuproxy.ini file.
+// profilesJson: A JSON string representing an array of []*types.ServerProfile.
+func StartVPN(iniContent, profilesJson string, routingRulesJson string) (port int, err error) {
+	// Defer a panic handler to convert panics into errors, which is safer for CGo boundaries.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("go core panic: %v\n\n%s", r, debug.Stack())
+			port = 0
+		}
+	}()
+
 	instanceMutex.Lock()
 	defer instanceMutex.Unlock()
 
-	if activeStrategy != nil {
+	if activeAppServer != nil {
 		return 0, fmt.Errorf("service is already running")
 	}
 
-	// 1. 解析传入的 ServerProfile JSON
-	var profile types.ServerProfile
-	if err := json.Unmarshal([]byte(profileJSON), &profile); err != nil {
-		return 0, fmt.Errorf("failed to parse profile JSON: %w", err)
+	// 1. Parse iniContent string to get the configuration struct.
+	cfg := new(types.Config)
+	iniFile, err := ini.Load([]byte(iniContent))
+	if err != nil {
+		return 0, fmt.Errorf("failed to parse ini content: %w", err)
+	}
+	if err := iniFile.MapTo(cfg); err != nil {
+		return 0, fmt.Errorf("failed to map ini content to config struct: %w", err)
 	}
 
-	// 2. 强制设置profile为激活状态，并使用动态端口
-	profile.Active = true
-	profile.LocalPort = 0
-
-	// 3. 构建一个最小化的配置，仅包含移动端必要的通用设置
-	cfg := &types.Config{
-		CommonConf: types.CommonConf{
-			Mode:           "local",
-			MaxConnections: 32,   // Mobile specific value
-			BufferSize:     4096, // Mobile specific value
-			Crypt:          125,  // TODO: Should be part of the profile
-		},
-		LogConf: types.LogConf{
-			Level: "debug", // Mobile defaults to debug log for better troubleshooting
-		},
-	}
-
-	// 4. 初始化日志系统
+	// 2. 初始化日志系统
 	if err := logger.Init(cfg.LogConf); err != nil {
-		// 在日志系统失败时，回退到标准日志库
+		// Fallback to standard logger if initialization fails.
 		fmt.Printf("Fatal: Failed to initialize logger: %v\n", err)
 		return 0, fmt.Errorf("failed to initialize logger: %w", err)
 	}
 
-	logger.Info().Msg("Configuring and starting Go core for mobile...")
+	logger.Debug().Msg("Configuring and starting Go core for mobile (in-memory)...")
 
-	// 5. 使用策略工厂创建一个新的策略实例
-	newStrategy, err := tunnel.NewStrategy(cfg, []*types.ServerProfile{&profile})
+	// 3. Unmarshal the server profiles from the JSON string.
+	var profiles []*types.ServerProfile
+	if err := json.Unmarshal([]byte(profilesJson), &profiles); err != nil {
+		return 0, fmt.Errorf("failed to unmarshal profiles JSON: %w", err)
+	}
+	logger.Debug().Int("count", len(profiles)).Msg("Successfully unmarshalled profiles for mobile.")
+
+	// 4. Create a new AppServer instance. File paths are empty as we are in memory mode.
+	appServer := app.NewForMobile(cfg)
+
+	// 5. Start the server in mobile mode, passing the in-memory profiles and rules.
+	port, err = appServer.StartMobile(profiles, routingRulesJson)
 	if err != nil {
-		logger.Error().Err(err).Msg("Failed to create new strategy for mobile")
-		return 0, fmt.Errorf("failed to create strategy: %w", err)
+		logger.Error().Err(err).Msg("Failed to start app server in mobile mode")
+		return 0, err
 	}
 
-	// 6. 初始化策略实例，这将启动其内部监听器
-	if err := newStrategy.Initialize(); err != nil {
-		logger.Error().Err(err).Msg("Failed to initialize strategy for mobile")
-		return 0, fmt.Errorf("failed to initialize strategy: %w", err)
-	}
+	// 6. Store the active instance and return the listening port.
+	activeAppServer = appServer
+	logger.Debug().Int("port", port).Msgf("Go core started successfully, listening on port %d", port)
 
-	// 7. 获取动态分配的端口信息
-	listenerInfo := newStrategy.GetListenerInfo()
-	if listenerInfo == nil || listenerInfo.Port == 0 {
-		newStrategy.CloseTunnel()
-		return 0, fmt.Errorf("strategy failed to start listener or return a valid port")
-	}
-
-	// 8. 保存实例引用并返回成功
-	activeStrategy = newStrategy
-	logger.Info().Int("port", listenerInfo.Port).Msgf("Go core started successfully, listening on port %d", listenerInfo.Port)
-
-	return listenerInfo.Port, nil
+	return port, nil
 }
 
-// StopVPN 停止 Go 核心。
+// StopVPN stops the Go core.
 func StopVPN() {
 	instanceMutex.Lock()
 	defer instanceMutex.Unlock()
 
-	if activeStrategy != nil {
-		logger.Info().Msg("Stopping Go core for mobile...")
-		activeStrategy.CloseTunnel()
-		activeStrategy = nil
-		logger.Info().Msg("Go core stopped.")
+	if activeAppServer != nil {
+		logger.Debug().Msg("Stopping Go core for mobile...")
+		activeAppServer.Stop()
+		activeAppServer = nil
 	}
 }
 
-// GetStats (可选) 未来可以添加一个API用于从App查询流量统计
-// func GetStats() string {
-//     instanceMutex.Lock()
-//     defer instanceMutex.Unlock()
-//     if activeStrategy != nil {
-//         metrics := activeStrategy.GetMetrics()
-//         // format and return metrics as JSON string
-//     }
-//     return "{}"
-// }
+// QueryStats 查询当前所有活动服务器的统计数据
+// 返回一个 JSON 字符串，代表一个 []StatsData 数组
+func QueryStats() (statsJson string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("go core panic in QueryStats: %v\n\n%s", r, debug.Stack())
+			statsJson = "[]" // 在 panic 时返回一个空的 JSON 数组，避免 Kotlin 端崩溃
+		}
+	}()
+
+	instanceMutex.Lock()
+	defer instanceMutex.Unlock()
+
+	if activeAppServer == nil {
+		return "[]", nil // 服务未运行，返回空数组
+	}
+
+	serverStates := activeAppServer.GetServerStates()
+	statsList := make([]StatsData, 0, len(serverStates))
+
+	for _, state := range serverStates {
+		if state.Profile != nil && state.Instance != nil {
+			traffic := state.Instance.GetTrafficStats()
+			statsList = append(statsList, StatsData{
+				ID:                state.Profile.ID,
+				ActiveConnections: state.Metrics.ActiveConnections,
+				Latency:           state.Metrics.Latency,
+				Uplink:            traffic.Uplink,
+				Downlink:          traffic.Downlink,
+			})
+		}
+	}
+
+	statsBytes, err := json.Marshal(statsList)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal stats: %w", err)
+	}
+
+	return string(statsBytes), nil
+}
+
+// GetRecentTargets returns a JSON string of recently accessed targets, filtered and without port/duplicates.
+func GetRecentTargets() (targetsJson string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("go core panic in GetRecentTargets: %v", r)
+			targetsJson = "[]" // Return empty JSON array on panic
+		}
+	}()
+
+	instanceMutex.Lock()
+	defer instanceMutex.Unlock()
+
+	if activeAppServer == nil {
+		return "[]", nil // Return empty JSON array if server is not running
+	}
+
+	// This now correctly calls the internal AppServer method, which in turn
+	// calls the dispatcher with filtering logic.
+	targets := activeAppServer.GetRecentTargets()
+
+	statsBytes, err := json.Marshal(targets)
+	if err != nil {
+		return "[]", fmt.Errorf("failed to marshal recent targets: %w", err)
+	}
+	return string(statsBytes), nil
+}
